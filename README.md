@@ -11,6 +11,7 @@ Full manual: [English](README_EN.txt) · [Русский](README.txt) · [Españ
 - Names files by key and tempo: `Gmaj110Quark1.wav`, `Amin95BQuark1.wav`
 - Loop types: any, breaks, melody, or isolated parts — drums only, bass only, vocals only, pads only (several types at once take turns, the cleanest first)
 - Plays up to six loops together in sync, with individual cover-based volume controls and a Master level; highlights compatible keys (Camelot)
+- Optional "Hide incompatible" filter shows compatible and playing loops during a jam; all loops return when playback stops
 - Favorites, re-running a record with other settings, drag-and-drop of loops into a folder, ZIP export sorted for Model:Samples
 - Works with your own files too (vinyl rips): drop mp3 / wav / flac into the window
 - Interface in English, Russian and Spanish

@@ -1,4 +1,4 @@
-YTDigger 1.4.1 — sample digging for boom bap
+YTDigger 1.5.3 — sample digging for boom bap
 ============================================
 (Русский: README.txt · Español: README_ES.txt)
 
@@ -53,6 +53,11 @@ HOW TO USE
    they sound in Emin). Loops that end up more than 35 cents out of tune are not
    outlined. The master's key is shown in the bottom bar next to the BPM. With
    "Tempo from first loop" off nothing is pitched and the original keys are compared.
+   "Hide incompatible" to its right is off by default. Enable it to hide loops without
+   a compatibility outline during playback; playing loops stay visible. Records
+   with no visible loops are hidden too. All records and loops
+   return when playback stops or the option is turned off. The on-screen count and
+   "Download all" include only the visible loops.
    "Download jam" — a ZIP of the loops playing now, each with its current pitch and
    individual volume (Master is for listening only). The archive is named after the master loop
    (Gmaj95-<date>-<time>.zip), and the key and BPM in the loop names change to the

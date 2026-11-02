@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.3
+- Added "Hide incompatible" to the right of "Tempo from first loop", off by default. During playback it hides loops without the current key compatibility outline while keeping playing loops accessible. All loops return when playback stops or the option is turned off. The on-screen count and "Download all" follow the filter.
+- Added cover controls to the jam hint: left-drag to adjust volume, right-click to jump to the loop.
+- "Hide incompatible" also hides entire records when all their loops are filtered out. Records with compatible or playing loops stay visible; hidden records return with their loops when playback stops or the option is turned off.
+
 ## 1.5.2
 - Added YouTube Shorts as a third search source with a matching selector button, remembered selection and translated tooltips. Searches use YouTube's Shorts filter and skip ordinary videos; Shorts accept 5–180 seconds of audio and type beats. Source links and re-runs retain the Shorts source.
 - Added compatibility with YouTube's grid-based Shorts search results, including continuation pages and duplicate-result protection, using yt-dlp for network requests and metadata extraction.

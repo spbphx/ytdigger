@@ -1,4 +1,4 @@
-YTDigger 1.4.1 — excavar samples para boom bap
+YTDigger 1.5.3 — excavar samples para boom bap
 ==============================================
 (Русский: README.txt · English: README_EN.txt)
 
@@ -54,6 +54,11 @@ CÓMO SE USA
    marcan. La tonalidad del principal se ve en la barra inferior junto al BPM. Con
    «Tempo del primer loop» desactivado no se cambia la altura y se comparan las
    tonalidades originales.
+   A su derecha está «Ocultar incompatibles», desactivado por defecto. Al activarlo durante
+   la reproducción se ocultan los loops sin contorno de compatibilidad; los activos
+   siguen visibles. También se ocultan los discos sin loops visibles. Todos los discos
+   y loops vuelven al parar o desactivar la opción. El contador y
+   «Descargar todo» incluyen solo los loops visibles.
    «Descargar jam»: un ZIP con los loops que suenan ahora, con su pitch y volumen individual
    actuales (Master solo afecta a la escucha). El archivo lleva el nombre del loop
    principal (Gmaj95-<fecha>-<hora>.zip) y en los nombres de los loops cambian la tonalidad

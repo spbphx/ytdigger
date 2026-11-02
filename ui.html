@@ -100,6 +100,7 @@ select.ghost{max-width:260px}
 .empty strong{display:block;color:var(--ink);font-size:20px;margin-bottom:6px}
 
 .record{display:grid;grid-template-columns:96px 1fr;gap:18px;padding:20px 0;border-top:1px solid var(--line)}
+.record[hidden]{display:none}
 @media (max-width:600px){.record{grid-template-columns:64px 1fr;gap:12px}}
 .sleeve{width:96px;height:96px;border-radius:4px;background:#cfd5d3 center/cover no-repeat;position:relative;overflow:hidden}
 @media (max-width:600px){.sleeve{width:64px;height:64px}}
@@ -110,6 +111,7 @@ select.ghost{max-width:260px}
 .loop{display:grid;grid-template-columns:44px minmax(180px,250px) 1fr auto;align-items:center;gap:12px;background:var(--panel);
   border:1px solid var(--line);border-radius:10px;padding:8px 10px 8px 8px}
 .loop.compat{box-shadow:0 0 0 2px var(--chue, var(--hue)) inset}
+.loop[hidden]{display:none}
 .loop.playing{border-color:var(--ink)}
 @media (max-width:700px){.loop{grid-template-columns:44px 1fr auto}.loop canvas{grid-column:1/-1;order:5}}
 .play{width:44px;height:44px;border-radius:50%;border:2px solid var(--ink);background:#fff;cursor:pointer;display:grid;place-items:center}
@@ -144,6 +146,7 @@ canvas.wave{width:100%;height:46px;display:block;cursor:pointer}
 @media (max-width:900px){.jamhint{display:none}.jam{gap:10px 16px}.jam .tempo{font-size:24px;min-width:90px}}
 .jam .ghost{background:transparent;color:#fff;border-color:#59606b}
 .jam-mixer{display:grid;gap:7px}
+.jam-options{display:flex;align-items:center;gap:6px 16px;flex-wrap:wrap}
 .jam-mixer label{color:#c6cbd3;font-size:12px}
 .jam-mixer input{margin:0;accent-color:#8e9eff}
 .jam-slots{display:flex;gap:5px}
@@ -273,13 +276,16 @@ body.debug .icon.dbgonly{display:inline-block}
 <div class="jam" id="jam">
   <div class="tempo" id="jamTempo"></div>
   <div class="jam-mixer">
-    <label data-i18n-title="syncTitle"><input type="checkbox" id="syncRate" checked><span data-i18n="syncRate">Tempo from first loop</span></label>
+    <div class="jam-options">
+      <label data-i18n-title="syncTitle"><input type="checkbox" id="syncRate" checked><span data-i18n="syncRate">Tempo from first loop</span></label>
+      <label data-i18n-title="hideIncompatibleTitle"><input type="checkbox" id="hideIncompatible"><span data-i18n="hideIncompatible">Hide incompatible</span></label>
+    </div>
     <div class="jam-slots" id="jamSlots" role="group" aria-label="Loop mixer"></div>
   </div>
   <label class="jam-master"><span data-i18n="volume">Master</span> <input type="range" id="vol" min="0" max="1" step="0.01" value="0.85"></label>
   <button class="ghost" id="jamZip" disabled data-i18n="jamZip" data-i18n-title="jamZipTitle">Download jam</button>
   <button class="zip" id="zipBtn" disabled data-i18n-title="zipTitle"></button>
-  <span class="jamhint" data-i18n="jamHint">You can play several loops — the next ones come in at the top of the bar. Space stops everything.</span>
+  <span class="jamhint" data-i18n="jamHint">You can play several loops — the next ones come in at the top of the bar. <b>Space stops everything.</b> Left-drag a cover to adjust volume; right-click to jump to its loop.</span>
 </div>
 <div class="toast" id="toast"></div>
 
@@ -322,13 +328,14 @@ ru: {
   starting:"Начинаю…", log:"Журнал", working:"Работаю…", stError:"Ошибка — подробности в журнале", stStopped:"Остановлено", stDone:"Готово",
   emptyTitle:"Здесь появятся пластинки и лупы", emptyText:"Введите теги слева или оставьте поле пустым и нажмите «Копать». Новые копания добавляются вниз.",
   nothingPlaying:"ничего не играет", playingN:"играет лупов: {n}", syncRate:"Темп по первому лупу",
+  hideIncompatible:"Скрывать несовместимые", hideIncompatibleTitle:"Во время джема скрывать лупы без рамки совместимости по тональности. Когда всё остановлено, все лупы снова видны",
   syncTitle:"Следующие лупы подстраиваются под темп первого включённого", volume:"Master", mixerLabel:"Громкость играющих лупов", loopLimit:"Одновременно могут играть до 6 лупов", loopMixHint:"{name} · {n}%\nПотяните вверх или вниз — громкость\nПКМ или Enter — перейти к лупу", stopAll:"Остановить всё", jamZip:"Скачать джем", jamZipTitle:"ZIP с играющими лупами — каждый с тем питчем, с которым он звучит в джеме, и с новыми тональностью и BPM в имени",
   zip:"Скачать все", zipN:"Скачать все ({n})", zipTitle:"Все лупы с экрана как есть: тональность/BPM, DR/BPM для чистых барабанов, BS/тональность для всех басовых лупов",
   zipBuilding:"Собираю ZIP…", zipFail:"Не получилось собрать ZIP", zipDone:"Скачано {n} {w} в {name}", zipMissing:", не нашёл файлов: {m}",
   chopTitle:"Нарезать луп на one-shot семплы (ZIP)", chopAria:"Нарезать на one-shot семплы",
   chopBuild:"Нарезаю на one-shot…", chopFail:"Не получилось нарезать one-shot",
   chopDone:"Скачано {n} {w} в {name}", oneshots:["one-shot","one-shot'а","one-shot'ов"],
-  jamHint:"Можно включить несколько лупов — следующие вступят с начала такта. <b>Пробел — стоп.</b>",
+  jamHint:"Можно включить несколько лупов — следующие вступят с начала такта. <b>Пробел — стоп.</b> Потяните обложку ЛКМ — контроль громкости; ПКМ — перейти к лупу.",
   waitDig:"Дождитесь окончания копания", needAudio:"Нужны аудиофайлы", uploading:"Загружаю {i} из {n}: {name}", uploadFail:"сбой загрузки",
   rerunWait:"Дождитесь окончания копания и перетащите пластинку ещё раз", rerunning:"Прогоняю «{t}» заново: {s}",
   onlyWhat:"только {list}", or:" или ",
@@ -388,13 +395,14 @@ en: {
   starting:"Starting…", log:"Log", working:"Working…", stError:"Error — details in the log", stStopped:"Stopped", stDone:"Done",
   emptyTitle:"Records and loops will appear here", emptyText:"Type tags on the left or leave the field empty and press “Dig”. New digs are added below.",
   nothingPlaying:"nothing playing", playingN:"loops playing: {n}", syncRate:"Tempo from first loop",
+  hideIncompatible:"Hide incompatible", hideIncompatibleTitle:"During a jam, hide loops without a key compatibility outline. All loops return when playback stops",
   syncTitle:"Loops you start next follow the tempo of the first one", volume:"Master", mixerLabel:"Playing loop volumes", loopLimit:"Up to 6 loops can play at once", loopMixHint:"{name} · {n}%\nDrag up or down to adjust volume\nRight-click or Enter to find the loop", stopAll:"Stop all", jamZip:"Download jam", jamZipTitle:"ZIP of the loops playing now — each pitched as it sounds in the jam, with its new key and BPM in the name",
   zip:"Download all", zipN:"Download all ({n})", zipTitle:"All loops on screen as they are: key/BPM, DR/BPM for Drums Only, BS/key for all bass loops",
   zipBuilding:"Building ZIP…", zipFail:"Couldn't build the ZIP", zipDone:"Downloaded {n} {w} to {name}", zipMissing:", files not found: {m}",
   chopTitle:"Cut the loop into one-shot samples (ZIP)", chopAria:"Cut into one-shot samples",
   chopBuild:"Cutting one-shots…", chopFail:"Couldn't cut one-shots",
   chopDone:"Downloaded {n} {w} as {name}", oneshots:["one-shot","one-shots"],
-  jamHint:"You can play several loops — the next ones come in at the top of the bar. <b>Space stops everything.</b>",
+  jamHint:"You can play several loops — the next ones come in at the top of the bar. <b>Space stops everything.</b> Left-drag a cover to adjust volume; right-click to jump to its loop.",
   waitDig:"Wait until the dig is finished", needAudio:"Audio files needed", uploading:"Uploading {i} of {n}: {name}", uploadFail:"upload failed",
   rerunWait:"Wait until the dig is finished and drag the record again", rerunning:"Re-running “{t}”: {s}",
   onlyWhat:"{list} only", or:" or ",
@@ -454,13 +462,14 @@ es: {
   starting:"Empezando…", log:"Registro", working:"Trabajando…", stError:"Error: detalles en el registro", stStopped:"Detenido", stDone:"Listo",
   emptyTitle:"Aquí aparecerán los discos y los loops", emptyText:"Escribe etiquetas a la izquierda o deja el campo vacío y pulsa «Excavar». Las nuevas excavaciones se añaden abajo.",
   nothingPlaying:"no suena nada", playingN:"loops sonando: {n}", syncRate:"Tempo del primer loop",
+  hideIncompatible:"Ocultar incompatibles", hideIncompatibleTitle:"Durante el jam, oculta los loops sin contorno de compatibilidad tonal. Todos vuelven al detener la reproducción",
   syncTitle:"Los siguientes loops siguen el tempo del primero que encendiste", volume:"Master", mixerLabel:"Volumen de los loops activos", loopLimit:"Pueden sonar hasta 6 loops a la vez", loopMixHint:"{name} · {n}%\nArrastra arriba o abajo para ajustar el volumen\nClic derecho o Enter para ir al loop", stopAll:"Parar todo", jamZip:"Descargar jam", jamZipTitle:"ZIP con los loops que suenan: cada uno con el pitch con el que suena en el jam y con su nueva tonalidad y BPM en el nombre",
   zip:"Descargar todo", zipN:"Descargar todo ({n})", zipTitle:"Todos los loops en pantalla tal cual: tonalidad/BPM, DR/BPM para solo batería, BS/tonalidad para todos los loops de bajo",
   zipBuilding:"Preparando ZIP…", zipFail:"No se pudo crear el ZIP", zipDone:"Descargados {n} {w} en {name}", zipMissing:", archivos no encontrados: {m}",
   chopTitle:"Cortar el loop en samples one-shot (ZIP)", chopAria:"Cortar en samples one-shot",
   chopBuild:"Cortando one-shots…", chopFail:"No se pudo cortar en one-shots",
   chopDone:"Descargados {n} {w} como {name}", oneshots:["one-shot","one-shots"],
-  jamHint:"Puedes encender varios loops: los siguientes entran al inicio del compás. <b>Espacio para parar.</b>",
+  jamHint:"Puedes encender varios loops: los siguientes entran al inicio del compás. <b>Espacio para parar.</b> Arrastra una portada con el botón izquierdo para ajustar el volumen; clic derecho para ir al loop.",
   waitDig:"Espera a que termine la excavación", needAudio:"Hacen falta archivos de audio", uploading:"Subiendo {i} de {n}: {name}", uploadFail:"falló la subida",
   rerunWait:"Espera a que termine la excavación y arrastra el disco otra vez", rerunning:"Reprocesando «{t}»: {s}",
   onlyWhat:"solo {list}", or:" o ",
@@ -1003,7 +1012,7 @@ function removeDig(dig){
   sec.querySelectorAll(".loop").forEach(e=>stopLoop(e.dataset.uid));
   sec.remove(); api("/api/session",{action:"remove_dig",dig}); updateCount();
 }
-function visibleLoops(){ return [...document.querySelectorAll("#records .loop")].map(e=>rendered[e.dataset.uid]).filter(Boolean); }
+function visibleLoops(){ return [...document.querySelectorAll("#records .loop")].filter(e=>!e.hidden).map(e=>rendered[e.dataset.uid]).filter(Boolean); }
 function pruneLoopState(){
   const shown = new Set([...document.querySelectorAll("#records .loop")].map(e=>e.dataset.uid));
   for(const id of Object.keys(rendered)) if(!shown.has(id)) delete rendered[id];
@@ -1015,12 +1024,16 @@ function pruneLoopState(){
 }
 function updateCount(){
   pruneLoopState();
+  highlight(null);                      // apply the active filter to newly rendered or restored loops
+  updateLoopCount();
+  if(!document.querySelector("#records .digsec") && !$("#records .empty"))
+    $("#records").innerHTML = `<div class="empty"><strong>${esc(t("emptyTitle"))}</strong>${esc(t("emptyText"))}</div>`;
+}
+function updateLoopCount(){
   const n = visibleLoops().length;
   $("#crateTitle").textContent = n ? t("onScreen",{n, w:pl(n,"loops")}) : t("crateEmpty");
   $("#zipBtn").textContent = n ? t("zipN",{n}) : t("zip");
   $("#zipBtn").disabled = !n;
-  if(!document.querySelector("#records .digsec") && !$("#records .empty"))
-    $("#records").innerHTML = `<div class="empty"><strong>${esc(t("emptyTitle"))}</strong>${esc(t("emptyText"))}</div>`;
 }
 /* Key compatibility outline.
    Nothing playing: loops compatible with the hovered loop (by their own keys).
@@ -1045,6 +1058,8 @@ function jamCamelot(o, m){             // Camelot code of loop o when played und
 }
 function highlight(l){
   const m = master();
+  const hideIncompatible = !!m && $("#hideIncompatible").checked;
+  let visibilityChanged = false;
   document.documentElement.style.setProperty("--chue", m ? hue(m.l.camelot) : "");
   document.querySelectorAll(".loop").forEach(e=>{
     const o = rendered[e.dataset.uid];
@@ -1052,7 +1067,17 @@ function highlight(l){
     if(m) on = !!(o && o!==m.l && (c => c && compatible(m.l.camelot, c))(jamCamelot(o, m)));
     else on = !!(l && o && o!==l && compatible(l.camelot, o.camelot));
     e.classList.toggle("compat", on);
+    // Keep playing loops accessible, including the master, which has no outline.
+    const wasHidden = e.hidden;
+    e.hidden = hideIncompatible && !on && !voices[e.dataset.uid];
+    if(wasHidden !== e.hidden) visibilityChanged = true;
+    if(wasHidden && !e.hidden && o)
+      requestAnimationFrame(()=>drawWave(e.querySelector(".wave"), o.peaks, -1));
   });
+  document.querySelectorAll("#records .record").forEach(rec=>{
+    rec.hidden = hideIncompatible && !rec.querySelector(".loop:not([hidden])");
+  });
+  if(visibilityChanged) updateLoopCount();
 }
 function drawWave(cv, peaks, pos){
   const dpr = devicePixelRatio||1, w = cv.clientWidth, h = cv.clientHeight; if(!w) return;
@@ -1331,6 +1356,7 @@ function updateJam(){
   renderMixer();
 }
 $("#syncRate").addEventListener("change", ()=>highlight(null));
+$("#hideIncompatible").addEventListener("change", ()=>highlight(null));
 let raf=null;
 function tick(){
   if(raf) return;
