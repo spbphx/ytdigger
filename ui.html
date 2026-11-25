@@ -15,6 +15,7 @@
 }
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--plastic);color:var(--ink);font-family:var(--f);font-size:15px;line-height:1.45}
+html.preserve-jam-scroll{overflow-anchor:none}
 button,input,select{font:inherit;color:inherit}
 :focus-visible{outline:3px solid var(--cobalt);outline-offset:2px}
 .app{display:grid;grid-template-columns:380px 1fr;min-height:100vh}
@@ -69,6 +70,13 @@ summary{cursor:pointer;font-weight:600}
   font-weight:800;font-stretch:80%;font-size:22px;padding:14px;cursor:pointer}
 .go.stop{background:var(--ink)}
 .go:disabled{opacity:.5;cursor:default}
+.jobqueue{list-style:none;margin:8px 0 0;padding:0}
+.jobqueue li{display:flex;align-items:center;gap:8px;margin-top:4px;padding:3px 6px 3px 9px;
+  border:1px solid var(--line);border-radius:var(--r-sm);font-size:13px;color:var(--soft)}
+.jobqueue li.active{border-color:var(--cobalt);color:var(--ink)}
+.jobqueue span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.jobqueue button{padding:1px 7px;font-size:17px;line-height:1.2}
+.download-warning{color:var(--warn)}
 .drop{margin-top:12px;border:2px dashed var(--line);border-radius:var(--r-sm);padding:14px;font-size:13.5px;color:var(--soft);text-align:center;cursor:pointer}
 .drop.over,.drop:hover{border-color:var(--cobalt);color:var(--ink)}
 .drop small{display:block;margin-top:6px;font-size:12.5px}
@@ -86,11 +94,25 @@ summary{cursor:pointer;font-weight:600}
 /* ---------- right part: the crate (records and loops) */
 .crate{padding:28px 32px 140px;min-width:0}
 @media (max-width:600px){.crate{padding:20px 16px 140px}}
+.crate{padding-bottom:calc(var(--jam-height,108px) + 32px + var(--jam-scroll-room,0px))}
+#records{padding-top:var(--jam-scroll-head,0px)}
 .bar{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:18px}
 .bar h2{margin:0;font-stretch:75%;font-weight:800;font-size:28px;flex:1;min-width:200px;overflow-wrap:anywhere}
+.crate-actions{display:flex;align-items:center;flex-wrap:wrap;gap:12px;max-width:100%}
+.crate-actions .ghost{line-height:20px}
 .ghost{border:1px solid var(--line);background:var(--panel);border-radius:var(--r-sm);padding:7px 12px;cursor:pointer;font-size:14px}
 .ghost:hover{border-color:var(--ink)}
-select.ghost{max-width:260px}
+.history{position:relative;width:320px;max-width:100%;margin:0;padding:0;border:0}
+.history-pin{width:320px;max-width:100%;height:36px;flex:none}
+.history.pinned{position:fixed;top:12px;z-index:4}
+.history summary{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;font-weight:inherit;list-style:none}
+.history summary::-webkit-details-marker{display:none}
+.history summary::after{content:"";width:6px;height:6px;flex:none;border:solid currentColor;border-width:0 1px 1px 0;transform:translateY(-2px) rotate(45deg)}
+.history-options{position:absolute;top:calc(100% + 4px);left:0;right:0;z-index:4;max-height:min(320px,45vh);overflow:auto;
+  background:var(--panel);border:1px solid var(--line);border-radius:var(--r-sm);box-shadow:0 4px 12px #23272e20}
+.history-options button{display:block;width:100%;border:0;background:none;text-align:left;padding:7px 10px;cursor:pointer;overflow-wrap:anywhere}
+.history-options button:hover,.history-options button:focus-visible{background:var(--plastic)}
+.history-options button:focus-visible{outline-offset:-3px}
 .progress{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg);padding:14px 16px;margin-bottom:22px}
 .meter{height:6px;background:var(--plastic);border-radius:3px;overflow:hidden;margin:8px 0 6px}
 .meter i{display:block;height:100%;width:0;background:var(--cobalt);transition:width .4s}
@@ -99,21 +121,26 @@ select.ghost{max-width:260px}
 .empty{border:2px dashed var(--line);border-radius:var(--r-lg);padding:56px 28px;text-align:center;color:var(--soft)}
 .empty strong{display:block;color:var(--ink);font-size:20px;margin-bottom:6px}
 
-.record{display:grid;grid-template-columns:96px 1fr;gap:18px;padding:20px 0;border-top:1px solid var(--line)}
+.record{--record-gap:18px;display:grid;grid-template-columns:96px 1fr;gap:var(--record-gap);padding:20px 0;border-top:1px solid var(--line)}
 .record[hidden]{display:none}
-@media (max-width:600px){.record{grid-template-columns:64px 1fr;gap:12px}}
+@media (max-width:600px){.record{--record-gap:12px;grid-template-columns:64px 1fr}}
 .sleeve{width:96px;height:96px;border-radius:4px;background:#cfd5d3 center/cover no-repeat;position:relative;overflow:hidden}
 @media (max-width:600px){.sleeve{width:64px;height:64px}}
 .rtitle{margin:0;font-family:inherit;font-stretch:75%;font-weight:800;font-size:22px;line-height:1.1;overflow-wrap:anywhere}
 .rartist{color:var(--soft);margin:2px 0 10px;overflow-wrap:anywhere}
 .rartist a{color:inherit}
 .loops{display:flex;flex-direction:column;gap:8px}
-.loop{display:grid;grid-template-columns:44px minmax(180px,250px) 1fr auto;align-items:center;gap:12px;background:var(--panel);
+.loop{position:relative;display:grid;grid-template-columns:44px minmax(180px,250px) 1fr auto;align-items:center;gap:12px;background:var(--loop-mark,var(--panel));
   border:1px solid var(--line);border-radius:10px;padding:8px 10px 8px 8px}
+.loop-bookmark{position:absolute;z-index:1;top:-6px;right:12px;width:16px;height:20px;padding:0;border:0;border-radius:3px 3px 0 0;
+  background:#fff;box-shadow:0 1px 4px #23272e55;cursor:pointer}
+.loop-bookmark::after{content:"";position:absolute;top:100%;left:0;right:0;height:4px;background:#fff;clip-path:polygon(0 0,100% 0,100% 100%,50% 0,0 100%)}
+.loop-bookmark:hover{background:var(--plastic)}
 .loop.compat{box-shadow:0 0 0 2px var(--chue, var(--hue)) inset}
 .loop[hidden]{display:none}
 .loop.playing{border-color:var(--ink)}
 @media (max-width:700px){.loop{grid-template-columns:44px 1fr auto}.loop canvas{grid-column:1/-1;order:5}}
+.jam-pick{position:absolute;right:calc(100% + var(--record-gap) + 12px);bottom:9px;width:16px;height:16px;margin:0;accent-color:var(--cobalt);cursor:pointer}
 .play{width:44px;height:44px;border-radius:50%;border:2px solid var(--ink);background:#fff;cursor:pointer;display:grid;place-items:center}
 .play svg{width:16px;height:16px}
 .loop.playing .play{background:var(--ink);color:#fff}
@@ -149,7 +176,17 @@ canvas.wave{width:100%;height:46px;display:block;cursor:pointer}
 .jam-options{display:flex;align-items:center;gap:6px 16px;flex-wrap:wrap}
 .jam-mixer label{color:#c6cbd3;font-size:12px}
 .jam-mixer input{margin:0;accent-color:#8e9eff}
-.jam-slots{display:flex;gap:5px}
+.jam-slot-line,.jam-slots,.jam-tools,.jam-colors{display:flex;align-items:center;gap:5px}
+.jam-slot-line,.jam-slots{flex-wrap:wrap}
+.jam-slots{max-width:217px}
+.jam-tools{margin-left:4px;padding-left:9px;border-left:1px solid #ffffff55}
+.jam-colors[hidden],.video-actions label[hidden],.video-dialog progress[hidden]{display:none}
+.jam-color,.jam-rebpm{width:32px;height:32px;flex:none;border:0;border-radius:5px;background:var(--mix-color);cursor:pointer}
+.jam-rebpm{display:grid;place-items:center;padding:0;background:#343b48;color:#fff}
+.jam-rebpm svg{width:16px;height:16px}
+.jam-rebpm:disabled{opacity:.45;cursor:default}
+.jam-color[aria-pressed=true]{outline:2px solid #fff;outline-offset:2px}
+.jam-color:disabled{cursor:default}
 .jam-slot{width:32px;height:32px;position:relative;overflow:hidden;border-radius:5px;background:#171b21;box-shadow:inset 0 0 0 1px #ffffff14;flex:none;transition:transform 160ms cubic-bezier(.2,1.3,.4,1),box-shadow 160ms}
 .jam-slot[role=slider]{cursor:ns-resize;touch-action:none;user-select:none;background:#343b48;outline-offset:3px}
 .jam-slot img{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
@@ -163,10 +200,29 @@ canvas.wave{width:100%;height:46px;display:block;cursor:pointer}
 .loop.located{animation:locate-loop 1.3s ease-out}
 @keyframes locate-loop{from{box-shadow:0 0 0 3px #778aff}to{box-shadow:0 0 0 3px transparent}}
 @media (prefers-reduced-motion:reduce){.jam-slot,.jam-slot .slot-fill{transition:none}.loop.located{animation:none}}
-@media (pointer:coarse){.jam-slot{width:36px;height:36px}}
+@media (pointer:coarse){.jam-slot{width:36px;height:36px}.jam-slots{max-width:241px}}
+@media (max-width:520px){.jam-slot,.jam-color,.jam-rebpm{width:26px;height:26px}.jam-slots{max-width:181px}}
 @media (min-width:901px) and (max-width:1400px){.jam{gap:14px;padding:12px 20px}.jam .tempo{font-size:26px}}
 .toast{position:fixed;left:50%;bottom:112px;transform:translateX(-50%);background:var(--panel);color:var(--ink);border:1px solid var(--ink);padding:8px 14px;border-radius:8px;font-size:14px;display:none;gap:14px;align-items:center;max-width:calc(100vw - 32px);z-index:5}
 .toastbtn{border:0;background:none;color:var(--cobalt);font-weight:700;cursor:pointer;padding:0}
+.video-dialog{width:min(560px,calc(100vw - 32px));border:1px solid var(--line);border-radius:14px;background:var(--panel);color:var(--ink);padding:24px}
+.video-dialog::backdrop{background:#10151ba6}
+.video-dialog header{display:flex;align-items:center;gap:16px;margin-bottom:16px}
+.video-dialog h2{margin:0;flex:1;font-size:22px}
+.video-dialog p{overflow-wrap:anywhere}
+.video-dialog .video-actions{display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px;margin-top:22px}
+.video-dialog .video-actions label{display:flex;align-items:center;gap:8px}
+.video-dialog .video-actions .go{width:auto;margin:0 0 0 auto;padding:9px 22px}
+.video-dialog progress{display:block;width:100%;margin-top:16px;accent-color:var(--cobalt)}
+.video-times{display:flex;justify-content:space-between;gap:16px;margin-top:20px}
+.video-times label{display:grid;gap:4px;font-size:13px;color:var(--soft)}
+.video-times input{width:115px;padding:5px 8px;background:var(--panel);border:1px solid var(--line);border-radius:4px;font-variant-numeric:tabular-nums}
+.video-range{position:relative;height:30px;margin:14px 0}
+.video-range::before{content:"";position:absolute;left:0;right:0;top:13px;height:4px;border-radius:2px;background:var(--line)}
+.video-range input{position:absolute;inset:0;width:100%;margin:0;background:transparent;appearance:none;pointer-events:none}
+.video-range input::-webkit-slider-thumb{appearance:none;width:18px;height:18px;border-radius:50%;border:2px solid #fff;background:var(--cobalt);pointer-events:auto;cursor:ew-resize;box-shadow:0 0 0 1px var(--cobalt)}
+.video-range input::-moz-range-thumb{width:16px;height:16px;border-radius:50%;border:2px solid #fff;background:var(--cobalt);pointer-events:auto;cursor:ew-resize}
+.video-dialog .error{color:var(--warn)}
 .zip{margin-left:auto;border:0;border-radius:var(--r-sm);background:var(--cobalt);color:#fff;font-weight:800;font-stretch:85%;font-size:16px;padding:10px 16px;cursor:pointer}
 .zip:disabled{opacity:.45;cursor:default}
 .digsec{margin-bottom:12px}
@@ -177,7 +233,7 @@ canvas.wave{width:100%;height:46px;display:block;cursor:pointer}
 .pending{color:var(--soft);padding:18px 0;margin:0}
 .icon svg{width:16px;height:16px;vertical-align:-2px}
 .icon.trash:hover{color:var(--warn)}
-/* Debugging mode (checkbox in More settings): purity and the "wrong match" button */
+/* Expert Mode: purity and the "wrong match" button */
 .dbgonly{display:none}
 body.debug .dbgonly{display:inline}
 body.debug .icon.dbgonly{display:inline-block}
@@ -217,7 +273,7 @@ body.debug .icon.dbgonly{display:inline-block}
       <div class="field"><label for="n_loops" data-i18n="nLoops">Loops per record</label><input id="n_loops" type="number" min="1" max="8" value="3"></div>
     </div>
     <div class="field" style="margin-top:16px"><label data-i18n="barsLab">Loop length</label>
-      <div class="seg" id="bars"><button data-v="1" data-i18n="bar1">1 bar</button><button data-v="2" data-i18n="bar2">2 bars</button><button data-v="4" data-i18n="bar4">4 bars</button></div></div>
+      <div class="seg" id="bars"><button data-v="1" data-i18n="bar1">1 bar</button><button data-v="2" data-i18n="bar2">2 bars</button><button data-v="4" data-i18n="bar4">4 bars</button><button data-v="8" data-i18n="bar8" hidden>8 bars</button></div></div>
     <div class="field" style="margin-top:16px"><label data-i18n="preferLab">What loops to look for</label>
       <div class="seg" id="prefer"><button data-v="any" data-i18n="any">Any</button><button data-v="breaks" data-i18n="breaks">Breaks</button><button data-v="melodic" data-i18n="melodic">Melody</button></div>
       <div class="onlyrow"><span class="flabel" id="onlyLab" data-i18n="onlyLab">Only:</span>
@@ -246,23 +302,41 @@ body.debug .icon.dbgonly{display:inline-block}
           <select id="cookies_browser"><option value="" data-i18n="cookiesAuto">Automatic</option><option value="firefox">Firefox</option><option value="chrome">Chrome</option><option value="edge">Edge</option><option value="safari">Safari</option><option value="brave">Brave</option><option value="opera">Opera</option></select></div>
       </div>
       <p class="hint" data-i18n="cookiesHint">If YouTube asks you to confirm you're not a bot, the program takes cookies from Firefox (or another browser where you've used YouTube) by itself and remembers the choice. It works best if you're signed in to your Google account in Firefox.</p>
+      <label class="check"><input type="checkbox" id="secure_dns"><span data-i18n="secureDns">Secure DNS for YouTube (Zapret)</span></label>
+      <p class="hint" data-i18n="secureDnsHint">Use Google DNS over HTTPS if YouTube opens in the browser but digging reports a DNS error.</p>
       <div class="field" style="margin-top:12px"><label for="out_dir" data-i18n="outDir">Loops folder</label>
         <div class="pair"><input id="out_dir"><button class="ghost" id="saveDir" data-i18n="saveDir">Save</button></div></div>
-      <label class="check"><input type="checkbox" id="debug"><span data-i18n="debugLab">Debugging</span></label>
+      <label class="check"><input type="checkbox" id="debug"><span data-i18n="debugLab">Expert Mode</span></label>
       <p class="hint" data-i18n="debugHint">Shows the purity of every loop and a 👎 wrong match button.</p>
+      <label class="check"><input type="checkbox" id="jamPatterns"><span data-i18n="jamPatterns">Jam patterns</span></label>
+      <div id="expertDownloads" hidden>
+        <label class="check"><input type="checkbox" id="parallel_downloads"><span data-i18n="parallelDownloads">Parallel downloads</span></label>
+        <div class="field" id="downloadOptions" hidden>
+          <label for="download_workers" data-i18n="downloadWorkers">Simultaneous downloads</label>
+          <input type="number" id="download_workers" min="1" max="8" value="2">
+          <p class="hint download-warning" data-i18n="downloadWarning">More than 2 simultaneous downloads can trigger YouTube restrictions.</p>
+        </div>
+      </div>
     </details>
 
     <button class="go" id="go" data-i18n="dig">Dig</button>
-    <div class="drop" id="drop" tabindex="0" role="button"><span id="dropText"></span><small id="dropSub" data-i18n="dropSub">You can also drag a record from the list on the right here by its cover or title — I'll re-run it with the current settings</small><input type="file" id="pick" accept="audio/*,.flac,.aif,.aiff" multiple hidden></div>
+    <ol class="jobqueue" id="jobQueue" data-i18n-aria="queueLabel" hidden></ol>
+    <div class="drop" id="drop" tabindex="0" role="button"><span id="dropText"></span><small id="dropSub" data-i18n="dropSub">Drag a loop, record cover, or title here to re-run the record with the current settings</small><input type="file" id="pick" accept="audio/*,.flac,.aif,.aiff" multiple hidden></div>
     <div class="diag" id="diag"></div>
   </aside>
 
   <main class="crate">
     <div class="bar">
       <h2 id="crateTitle"></h2>
-      <select class="ghost" id="history" data-i18n-aria="historyPh"><option value=""></option></select>
-      <button class="ghost" id="openDir" data-i18n="openDir">Open folder</button>
-      <button class="ghost" id="clearScreen" data-i18n="clearScreen">Clear screen</button>
+      <div class="crate-actions">
+        <div class="history-pin" id="historyPin"><details class="history" id="history">
+          <summary class="ghost" data-i18n="historyPh">Add a past crate…</summary>
+          <div class="history-options" id="historyOptions"></div>
+        </details></div>
+        <button class="ghost" id="addAll" data-i18n="addAll">Add all</button>
+        <button class="ghost" id="openDir" data-i18n="openDir">Open folder</button>
+        <button class="ghost" id="clearScreen" data-i18n="clearScreen">Clear screen</button>
+      </div>
     </div>
     <div class="progress" id="progress" hidden>
       <div class="cur" id="cur"></div>
@@ -280,20 +354,51 @@ body.debug .icon.dbgonly{display:inline-block}
       <label data-i18n-title="syncTitle"><input type="checkbox" id="syncRate" checked><span data-i18n="syncRate">Tempo from first loop</span></label>
       <label data-i18n-title="hideIncompatibleTitle"><input type="checkbox" id="hideIncompatible"><span data-i18n="hideIncompatible">Hide incompatible</span></label>
     </div>
-    <div class="jam-slots" id="jamSlots" role="group" aria-label="Loop mixer"></div>
+    <div class="jam-slot-line">
+      <div class="jam-slots" id="jamSlots" role="group" aria-label="Loop mixer"></div>
+      <div class="jam-tools">
+        <button class="jam-rebpm" id="jamRebpm" type="button" disabled>
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 2.75V6.5H9.75M13.25 6.3a5.5 5.5 0 1 0 .03 3.35"/></svg>
+        </button>
+        <div class="jam-colors" id="jamColors" role="group" data-i18n-aria="colorJams" hidden></div>
+      </div>
+    </div>
   </div>
   <label class="jam-master"><span data-i18n="volume">Master</span> <input type="range" id="vol" min="0" max="1" step="0.01" value="0.85"></label>
+  <button class="ghost" id="jamStop" disabled data-i18n="stopAll" data-i18n-title="jamStopTitle">Stop all</button>
   <button class="ghost" id="jamZip" disabled data-i18n="jamZip" data-i18n-title="jamZipTitle">Download jam</button>
   <button class="zip" id="zipBtn" disabled data-i18n-title="zipTitle"></button>
   <span class="jamhint" data-i18n="jamHint">You can play several loops — the next ones come in at the top of the bar. <b>Space stops everything.</b> Left-drag a cover to adjust volume; right-click to jump to its loop.</span>
 </div>
-<div class="toast" id="toast"></div>
+<div class="toast" id="toast" role="status"></div>
+<dialog class="video-dialog" id="videoDialog" aria-labelledby="videoHeading">
+  <header><h2 id="videoHeading" data-i18n="videoHeading">Download video</h2><button class="ghost" id="videoClose" type="button" aria-label="Close">×</button></header>
+  <p id="videoTitle"></p>
+  <div id="videoControls" hidden>
+    <div class="video-times">
+      <label><span data-i18n="videoFrom">Start</span><input id="videoFromText" inputmode="numeric" value="00:00"></label>
+      <label><span data-i18n="videoTo">End</span><input id="videoToText" inputmode="numeric" value="00:00"></label>
+    </div>
+    <div class="video-range">
+      <input id="videoFrom" type="range" min="0" value="0" step="0.1" data-i18n-aria="videoFrom">
+      <input id="videoTo" type="range" min="0" value="0" step="0.1" data-i18n-aria="videoTo">
+    </div>
+    <div class="video-actions">
+      <label><span data-i18n="videoFormat">Format</span><select id="videoFormat"><option value="mp4">MP4</option><option value="mp3">MP3</option></select></label>
+      <label id="videoQualityField"><span data-i18n="videoQuality">Quality</span><select id="videoQuality"></select></label>
+      <button class="go" id="videoDownload" type="button" data-i18n="videoDownload">Download</button>
+    </div>
+  </div>
+  <progress id="videoProgress" data-i18n-aria="videoDownloading" max="1" hidden></progress>
+  <p id="videoStatus" role="status"></p>
+</dialog>
 
 <script>
 const $ = s => document.querySelector(s);
 const CHIPS = ["jungle","jazz funk","soul","library","bass","drum break","1972"];
-let logSince = 0, polling = null, lastStatus = "idle", scrollToNew = false, lastSnap = null, healthInfo = null;
+let logSince = 0, polling = null, lastStatus = "idle", lastSnap = null, healthInfo = null, scrolledRerun = null;
 let pollGeneration=0, pollInFlight=null, pollJob=null;
+let jobs = {active:null, queue:[]}, goPending = false;
 
 /* ------------ languages: English, Russian, Spanish. Static text uses data-i18n* attributes,
    generated text calls t(key, {vars}); pl(n, key) picks the plural form. */
@@ -302,7 +407,7 @@ ru: {
   shortsHint:"YouTube Shorts — короткие видео от 5 секунд до 3 минут",
   tagline:"Пластинки с {source}, нарезанные в ровные лупы", sourceLab:"Сервис для поиска", youtubeHint:"YouTube — тут попадается больше мусора, подкастов и Type Beats", ask:"Что ищем в ящике?", rare:"Искать редкие",
   tagsHint:"Оставьте пустым — будут случайные пластинки", nTracks:"Пластинок", nLoops:"Лупов с каждой",
-  barsLab:"Длина лупа", bar1:"1 такт", bar2:"2 такта", bar4:"4 такта",
+  barsLab:"Длина лупа", bar1:"1 такт", bar2:"2 такта", bar4:"4 такта", bar8:"8 тактов",
   preferLab:"Какие лупы искать", any:"Любые", breaks:"Брейки", melodic:"Мелодия", onlyLab:"Только:",
   k_drums:"барабаны", k_bass:"бас", k_vocal:"вокал", k_pads:"пэды",
   onlyHint:"Лупы с одиночными инструментами <strong>(можно выбрать несколько)</strong>",
@@ -319,11 +424,26 @@ ru: {
   titleLen:"Длина названия в имени файла", cookiesLab:"Cookies из браузера", cookiesAuto:"Автоматически",
   cookiesHint:"Если YouTube спросит «подтвердите, что вы не бот», программа сама возьмёт cookies из Firefox (или другого браузера, где вы заходили на YouTube) и запомнит выбор. Лучше всего, если в Firefox вы вошли в свой аккаунт Google.",
   outDir:"Папка для лупов", saveDir:"Сохранить", folder:"Папка: {d}",
-  dig:"Копать", stop:"Остановить", stopping:"Останавливаю…",
+  dig:"Копать", stop:"Остановить", addAll:"Добавить все",
+  queueLabel:"Очередь поиска", queueActive:"Идёт копание", queueWaiting:"В очереди",
+  queueCancel:"Удалить из очереди", queued:"Добавлено в очередь",
   dropText:"Или перетащите сюда свои mp3, wav, flac (например, рипы с винила) — нарежу их так же",
-  dropSub:"Пластинку из списка справа тоже можно перетащить сюда за обложку или название — прогоню её заново с текущими настройками",
+  dropSub:"Перетащите сюда луп, обложку или название пластинки, чтобы прогнать её заново с текущими настройками",
   dropRelease:"Отпустите где угодно в этой колонке — прогоню «{t}» заново: {s}",
+  secureDns:"Защищённый DNS для YouTube (Zapret)", secureDnsHint:"Использует Google DNS через HTTPS. Включите, если YouTube открывается в браузере, а копание выдаёт ошибку DNS.",
+  jamPick:"Добавить «{name}» в архив джэма", jamStopTitle:"Остановить всё (пробел). В Expert Mode Ctrl+Z возвращает джэм и отметки.",
+  jamZipSelectedTitle:"Скачать играющие и отмеченные лупы с питчем джэма",
   crateEmpty:"Ящик пуст", onScreen:"На экране {n} {w}", historyPh:"Добавить прошлый ящик…",
+  historyAdded:"Ящик «{name}» добавлен внизу страницы", historyShown:"Ящик «{name}» уже на экране", historyEmpty:"В этом ящике нет лупов для добавления",
+  deletedLoop:"Луп «{name}» удалён с компьютера", deleteLoopInvalid:"Не удалось определить файлы лупа",
+  videoHeading:"Скачать видео", videoLoading:"Получаю данные ролика…", videoFrom:"Начало", videoTo:"Конец", videoFormat:"Формат", videoDownload:"Скачать",
+  videoDownloading:"Скачиваю…", videoDone:"Файл скачан", videoUrlInvalid:"Вставьте ссылку на видео YouTube", videoDurationUnknown:"Не удалось определить длительность ролика",
+  videoQuality:"Качество", videoBest:"Лучшее", videoQualityInvalid:"Это качество MP4 недоступно", videoProcessing:"Подготавливаю файл…", videoSaving:"Сохраняю файл…",
+  videoRangeInvalid:"Укажите начало раньше конца, в пределах ролика", videoFormatInvalid:"Выберите MP4 или MP3", videoDownloadFailed:"Не удалось скачать файл",
+  videoNeedsFfmpeg:"Для MP3 и скачивания фрагмента установите FFmpeg и добавьте его в PATH. Видео целиком в MP4 можно скачать без него.",
+  colorJams:"Цветные наборы джема", colorJam:"{color} набор ({n} {w})", clearLoopColor:"Сбросить цвет лупа «{name}»",
+  jamPatterns:"Паттерны джемов", rebpm:"RE-BPM · сменить темп джема", rebpmNext:"RE-BPM · {bpm} BPM",
+  jamColors:["Красный","Пурпурный","Жёлтый","Зелёный"],
   favOption:"★ Избранное ({n} {w})", openDir:"Открыть папку", clearScreen:"Очистить экран",
   starting:"Начинаю…", log:"Журнал", working:"Работаю…", stError:"Ошибка — подробности в журнале", stStopped:"Остановлено", stDone:"Готово",
   emptyTitle:"Здесь появятся пластинки и лупы", emptyText:"Введите теги слева или оставьте поле пустым и нажмите «Копать». Новые копания добавляются вниз.",
@@ -337,7 +457,7 @@ ru: {
   chopDone:"Скачано {n} {w} в {name}", oneshots:["one-shot","one-shot'а","one-shot'ов"],
   jamHint:"Можно включить несколько лупов — следующие вступят с начала такта. <b>Пробел — стоп.</b> Потяните обложку ЛКМ — контроль громкости; ПКМ — перейти к лупу.",
   waitDig:"Дождитесь окончания копания", needAudio:"Нужны аудиофайлы", uploading:"Загружаю {i} из {n}: {name}", uploadFail:"сбой загрузки",
-  rerunWait:"Дождитесь окончания копания и перетащите пластинку ещё раз", rerunning:"Прогоняю «{t}» заново: {s}",
+  rerunning:"Прогоняю «{t}» заново: {s}",
   onlyWhat:"только {list}", or:" или ",
   favTitle:"★ Избранное", favWhen:"всё, что отмечено звёздочкой", randomDig:"Случайный ящик", myFiles:"Мои файлы", rerunDig:"Повтор: {t}",
   removeDig:"Убрать ящик", removeDigTitle:"Убрать этот ящик с экрана (файлы останутся)",
@@ -360,7 +480,9 @@ ru: {
   noYtdlp:"<b>yt-dlp не установлен</b> — запустите через start-файл", noDeno:"<b>нет Deno</b> — YouTube может не отдавать звук",
   noFfmpeg:"<b>нет ffmpeg</b>", jsEngine:"JS-движок для YouTube",
   million:"{n} млн", thousand:"{n} тыс.",
-  debugLab:"Отладка (Debugging)", debugHint:"Показывает у каждого лупа процент чистоты и кнопку 👎 wrong match: она кладёт луп и показания анализатора в папку Feedback — по ним можно улучшать распознавание. Наведите на подпись лупа, чтобы увидеть подробности.",
+  debugLab:"Expert Mode", debugHint:"Открывает поиск 8-тактовых лупов и настройки загрузки. Показывает чистоту лупов и кнопку 👎 для отправки данных анализатора в папку Feedback.",
+  parallelDownloads:"Многопоточная загрузка", downloadWorkers:"Одновременных загрузок",
+  downloadWarning:"Больше 2 одновременных загрузок могут привести к ограничениям со стороны YouTube.",
   purity:"чистота {p}%", wrongTitle:"👎 Неверно распознан — сохранить луп и показания анализатора в папку Feedback", wrongOnTitle:"Отмечен как неверный — нажмите, чтобы снять отметку", wrongAria:"Неверно распознан",
   wrongAdded:"Отмечен как неверный: луп и показания — в {d}", wrongRemoved:"Отметка снята", dbgGrade:"оценка", dbgSeam:"стык", dbgPos:"в треке",
   loops:["луп","лупа","лупов"], bars:["такт","такта","тактов"], steps:["шаг","шага","шагов"],
@@ -369,7 +491,7 @@ en: {
   shortsHint:"YouTube Shorts — short videos from 5 seconds to 3 minutes",
   tagline:"Records from {source}, chopped into tight loops", sourceLab:"Search service", youtubeHint:"YouTube — more junk, podcasts and Type Beats here", ask:"What are we digging for?", rare:"Look for rare ones",
   tagsHint:"Leave empty for random records", nTracks:"Records", nLoops:"Loops per record",
-  barsLab:"Loop length", bar1:"1 bar", bar2:"2 bars", bar4:"4 bars",
+  barsLab:"Loop length", bar1:"1 bar", bar2:"2 bars", bar4:"4 bars", bar8:"8 bars",
   preferLab:"What loops to look for", any:"Any", breaks:"Breaks", melodic:"Melody", onlyLab:"Only:",
   k_drums:"drums", k_bass:"bass", k_vocal:"vocals", k_pads:"pads",
   onlyHint:"Loops with a single instrument <strong>(you can pick several)</strong>",
@@ -386,11 +508,26 @@ en: {
   titleLen:"Title length in name", cookiesLab:"Browser cookies", cookiesAuto:"Automatic",
   cookiesHint:"If YouTube asks you to confirm you're not a bot, the program takes cookies from Firefox (or another browser where you've used YouTube) by itself and remembers the choice. It works best if you're signed in to your Google account in Firefox.",
   outDir:"Loops folder", saveDir:"Save", folder:"Folder: {d}",
-  dig:"Dig", stop:"Stop", stopping:"Stopping…",
+  dig:"Dig", stop:"Stop", addAll:"Add all",
+  queueLabel:"Search queue", queueActive:"Digging", queueWaiting:"Queued",
+  queueCancel:"Remove from queue", queued:"Added to queue",
   dropText:"Or drop your own mp3, wav, flac here (vinyl rips, for example) — I'll chop them the same way",
-  dropSub:"You can also drag a record from the list on the right here by its cover or title — I'll re-run it with the current settings",
+  dropSub:"Drag a loop, record cover, or title here to re-run the record with the current settings",
   dropRelease:"Release anywhere in this column — I'll re-run “{t}”: {s}",
+  secureDns:"Secure DNS for YouTube (Zapret)", secureDnsHint:"Uses Google DNS over HTTPS. Enable it if YouTube opens in the browser but digging reports a DNS error.",
+  jamPick:"Include “{name}” in the jam ZIP", jamStopTitle:"Stop all (Space). In Expert Mode, Ctrl+Z restores the jam and its selections.",
+  jamZipSelectedTitle:"Download playing and marked loops at their jam pitch",
   crateEmpty:"The crate is empty", onScreen:"{n} {w} on screen", historyPh:"Add a past crate…",
+  historyAdded:"“{name}” added at the bottom of the page", historyShown:"“{name}” is already on screen", historyEmpty:"This crate has no loops to add",
+  deletedLoop:"“{name}” deleted from disk", deleteLoopInvalid:"Could not locate the loop files",
+  videoHeading:"Download video", videoLoading:"Loading video details…", videoFrom:"Start", videoTo:"End", videoFormat:"Format", videoDownload:"Download",
+  videoDownloading:"Downloading…", videoDone:"File downloaded", videoUrlInvalid:"Paste a YouTube video link", videoDurationUnknown:"Could not determine the video duration",
+  videoQuality:"Quality", videoBest:"Best", videoQualityInvalid:"This MP4 quality is unavailable", videoProcessing:"Preparing the file…", videoSaving:"Saving the file…",
+  videoRangeInvalid:"Set a start before the end within the video", videoFormatInvalid:"Choose MP4 or MP3", videoDownloadFailed:"Could not download the file",
+  videoNeedsFfmpeg:"Install FFmpeg and add it to PATH for MP3 or a video section. A full MP4 video can be downloaded without it.",
+  colorJams:"Jam color groups", colorJam:"{color} group ({n} {w})", clearLoopColor:"Clear the color of “{name}”",
+  jamPatterns:"Jam patterns", rebpm:"RE-BPM · change jam tempo", rebpmNext:"RE-BPM · {bpm} BPM",
+  jamColors:["Red","Purple","Yellow","Green"],
   favOption:"★ Favorites ({n} {w})", openDir:"Open folder", clearScreen:"Clear screen",
   starting:"Starting…", log:"Log", working:"Working…", stError:"Error — details in the log", stStopped:"Stopped", stDone:"Done",
   emptyTitle:"Records and loops will appear here", emptyText:"Type tags on the left or leave the field empty and press “Dig”. New digs are added below.",
@@ -404,7 +541,7 @@ en: {
   chopDone:"Downloaded {n} {w} as {name}", oneshots:["one-shot","one-shots"],
   jamHint:"You can play several loops — the next ones come in at the top of the bar. <b>Space stops everything.</b> Left-drag a cover to adjust volume; right-click to jump to its loop.",
   waitDig:"Wait until the dig is finished", needAudio:"Audio files needed", uploading:"Uploading {i} of {n}: {name}", uploadFail:"upload failed",
-  rerunWait:"Wait until the dig is finished and drag the record again", rerunning:"Re-running “{t}”: {s}",
+  rerunning:"Re-running “{t}”: {s}",
   onlyWhat:"{list} only", or:" or ",
   favTitle:"★ Favorites", favWhen:"everything marked with a star", randomDig:"Random crate", myFiles:"My files", rerunDig:"Re-run: {t}",
   removeDig:"Remove crate", removeDigTitle:"Remove this crate from the screen (files stay)",
@@ -427,7 +564,9 @@ en: {
   noYtdlp:"<b>yt-dlp is not installed</b> — launch via the start file", noDeno:"<b>no Deno</b> — YouTube may refuse to give audio",
   noFfmpeg:"<b>no ffmpeg</b>", jsEngine:"JS engine for YouTube",
   million:"{n}M", thousand:"{n}K",
-  debugLab:"Debugging", debugHint:"Shows the purity of every loop and a 👎 wrong match button: it puts the loop and the analyzer's readings into the Feedback folder, which helps improve detection. Hover a loop's caption to see the details.",
+  debugLab:"Expert Mode", debugHint:"Enables 8-bar loop searches and download settings. Shows loop purity and a 👎 button that saves analyzer data to the Feedback folder.",
+  parallelDownloads:"Parallel downloads", downloadWorkers:"Simultaneous downloads",
+  downloadWarning:"More than 2 simultaneous downloads can trigger YouTube restrictions.",
   purity:"purity {p}%", wrongTitle:"👎 Wrong match — save the loop and the analyzer's readings to the Feedback folder", wrongOnTitle:"Marked as a wrong match — click to unmark", wrongAria:"Wrong match",
   wrongAdded:"Marked as a wrong match: the loop and its readings are in {d}", wrongRemoved:"Mark removed", dbgGrade:"grade", dbgSeam:"seam", dbgPos:"in track",
   loops:["loop","loops"], bars:["bar","bars"], steps:["step","steps"],
@@ -436,7 +575,7 @@ es: {
   shortsHint:"YouTube Shorts — vídeos cortos de 5 segundos a 3 minutos",
   tagline:"Discos de {source} cortados en loops exactos", sourceLab:"Servicio de búsqueda", youtubeHint:"YouTube — aquí hay más basura, podcasts y Type Beats", ask:"¿Qué buscamos en la caja?", rare:"Buscar rarezas",
   tagsHint:"Déjalo vacío para discos al azar", nTracks:"Discos", nLoops:"Loops por disco",
-  barsLab:"Duración del loop", bar1:"1 compás", bar2:"2 compases", bar4:"4 compases",
+  barsLab:"Duración del loop", bar1:"1 compás", bar2:"2 compases", bar4:"4 compases", bar8:"8 compases",
   preferLab:"Qué loops buscar", any:"Cualquiera", breaks:"Breaks", melodic:"Melodía", onlyLab:"Solo:",
   k_drums:"batería", k_bass:"bajo", k_vocal:"voz", k_pads:"pads",
   onlyHint:"Loops con un solo instrumento <strong>(puedes elegir varios)</strong>",
@@ -453,11 +592,26 @@ es: {
   titleLen:"Longitud del título", cookiesLab:"Cookies del navegador", cookiesAuto:"Automático",
   cookiesHint:"Si YouTube pide confirmar que no eres un bot, el programa toma solo las cookies de Firefox (u otro navegador donde hayas usado YouTube) y recuerda la elección. Funciona mejor si en Firefox has iniciado sesión con tu cuenta de Google.",
   outDir:"Carpeta de loops", saveDir:"Guardar", folder:"Carpeta: {d}",
-  dig:"Excavar", stop:"Detener", stopping:"Deteniendo…",
+  dig:"Excavar", stop:"Detener", addAll:"Añadir todas",
+  queueLabel:"Cola de búsqueda", queueActive:"Excavando", queueWaiting:"En cola",
+  queueCancel:"Quitar de la cola", queued:"Añadido a la cola",
   dropText:"O suelta aquí tus mp3, wav, flac (por ejemplo, rips de vinilo): los corto igual",
-  dropSub:"También puedes arrastrar aquí un disco de la lista de la derecha por su portada o título: lo reproceso con los ajustes actuales",
+  dropSub:"Arrastra aquí un loop, una portada o el título de un disco para reprocesarlo con los ajustes actuales",
+  secureDns:"DNS seguro para YouTube (Zapret)", secureDnsHint:"Usa el DNS de Google por HTTPS. Actívalo si YouTube abre en el navegador pero la búsqueda da un error de DNS.",
+  jamPick:"Incluir «{name}» en el ZIP del jam", jamStopTitle:"Parar todo (espacio). En Expert Mode, Ctrl+Z restaura el jam y la selección.",
+  jamZipSelectedTitle:"Descargar los loops activos y marcados con el pitch del jam",
   dropRelease:"Suelta en cualquier parte de esta columna: reproceso «{t}»: {s}",
   crateEmpty:"La caja está vacía", onScreen:"{n} {w} en pantalla", historyPh:"Añadir una caja anterior…",
+  historyAdded:"«{name}» se añadió al final de la página", historyShown:"«{name}» ya está en pantalla", historyEmpty:"Esta caja no tiene loops para añadir",
+  deletedLoop:"«{name}» se eliminó del disco", deleteLoopInvalid:"No se encontraron los archivos del loop",
+  videoHeading:"Descargar vídeo", videoLoading:"Obteniendo datos del vídeo…", videoFrom:"Inicio", videoTo:"Fin", videoFormat:"Formato", videoDownload:"Descargar",
+  videoDownloading:"Descargando…", videoDone:"Archivo descargado", videoUrlInvalid:"Pega un enlace a un vídeo de YouTube", videoDurationUnknown:"No se pudo determinar la duración",
+  videoQuality:"Calidad", videoBest:"Mejor", videoQualityInvalid:"Esta calidad MP4 no está disponible", videoProcessing:"Preparando el archivo…", videoSaving:"Guardando el archivo…",
+  videoRangeInvalid:"El inicio debe ser anterior al final y estar dentro del vídeo", videoFormatInvalid:"Elige MP4 o MP3", videoDownloadFailed:"No se pudo descargar el archivo",
+  videoNeedsFfmpeg:"Instala FFmpeg y añádelo a PATH para MP3 o fragmentos. El vídeo MP4 completo se puede descargar sin él.",
+  colorJams:"Grupos del jam por color", colorJam:"Grupo {color} ({n} {w})", clearLoopColor:"Quitar el color de «{name}»",
+  jamPatterns:"Patrones de jam", rebpm:"RE-BPM · cambiar el tempo del jam", rebpmNext:"RE-BPM · {bpm} BPM",
+  jamColors:["rojo","púrpura","amarillo","verde"],
   favOption:"★ Favoritos ({n} {w})", openDir:"Abrir carpeta", clearScreen:"Limpiar pantalla",
   starting:"Empezando…", log:"Registro", working:"Trabajando…", stError:"Error: detalles en el registro", stStopped:"Detenido", stDone:"Listo",
   emptyTitle:"Aquí aparecerán los discos y los loops", emptyText:"Escribe etiquetas a la izquierda o deja el campo vacío y pulsa «Excavar». Las nuevas excavaciones se añaden abajo.",
@@ -471,7 +625,7 @@ es: {
   chopDone:"Descargados {n} {w} como {name}", oneshots:["one-shot","one-shots"],
   jamHint:"Puedes encender varios loops: los siguientes entran al inicio del compás. <b>Espacio para parar.</b> Arrastra una portada con el botón izquierdo para ajustar el volumen; clic derecho para ir al loop.",
   waitDig:"Espera a que termine la excavación", needAudio:"Hacen falta archivos de audio", uploading:"Subiendo {i} de {n}: {name}", uploadFail:"falló la subida",
-  rerunWait:"Espera a que termine la excavación y arrastra el disco otra vez", rerunning:"Reprocesando «{t}»: {s}",
+  rerunning:"Reprocesando «{t}»: {s}",
   onlyWhat:"solo {list}", or:" o ",
   favTitle:"★ Favoritos", favWhen:"todo lo marcado con estrella", randomDig:"Caja al azar", myFiles:"Mis archivos", rerunDig:"Reproceso: {t}",
   removeDig:"Quitar caja", removeDigTitle:"Quitar esta caja de la pantalla (los archivos se quedan)",
@@ -494,7 +648,9 @@ es: {
   noYtdlp:"<b>yt-dlp no está instalado</b>: ábrelo con el archivo de inicio", noDeno:"<b>falta Deno</b>: YouTube puede no entregar el audio",
   noFfmpeg:"<b>falta ffmpeg</b>", jsEngine:"Motor JS para YouTube",
   million:"{n} M", thousand:"{n} mil",
-  debugLab:"Depuración (Debugging)", debugHint:"Muestra la pureza de cada loop y un botón 👎 wrong match: guarda el loop y las lecturas del analizador en la carpeta Feedback, lo que ayuda a mejorar la detección. Pasa el ratón por la descripción del loop para ver los detalles.",
+  debugLab:"Expert Mode", debugHint:"Activa la búsqueda de loops de 8 compases y los ajustes de descarga. Muestra la pureza de los loops y un botón 👎 que guarda los datos del analizador en la carpeta Feedback.",
+  parallelDownloads:"Descargas en paralelo", downloadWorkers:"Descargas simultáneas",
+  downloadWarning:"Más de 2 descargas simultáneas pueden provocar restricciones de YouTube.",
   purity:"pureza {p}%", wrongTitle:"👎 Mal detectado: guardar el loop y las lecturas del analizador en la carpeta Feedback", wrongOnTitle:"Marcado como mal detectado: pulsa para quitar la marca", wrongAria:"Mal detectado",
   wrongAdded:"Marcado como mal detectado: el loop y sus lecturas están en {d}", wrongRemoved:"Marca quitada", dbgGrade:"nota", dbgSeam:"unión", dbgPos:"en la pista",
   loops:["loop","loops"], bars:["compás","compases"], steps:["paso","pasos"],
@@ -523,10 +679,10 @@ function applyLang(){
   document.querySelectorAll("[data-i18n-aria]").forEach(e=>e.setAttribute("aria-label", t(e.dataset.i18nAria)));
   document.querySelectorAll(".langs button").forEach(b=>b.setAttribute("aria-pressed", b.dataset.lang===LANG));
   updateSource();
-  if(!dragTrack) $("#dropText").textContent = t("dropText");
+  if(!dragTrack && !dragLoop) $("#dropText").textContent = t("dropText");
   if($("#mode").dataset.value) seg("mode", $("#mode").dataset.value);
   syncOnly();
-  $("#go").textContent = lastStatus==="running" ? t("stop") : t("dig");
+  renderJobs();
   if(lastSnap) $("#cur").textContent = curText(lastSnap); else $("#cur").textContent = t("starting");
   localizeScreen(); updateCount(); updateJam(); renderDiag();
   if(historyData) renderHistory();
@@ -603,12 +759,15 @@ function params(){
     save_mp3:$("#save_mp3").checked, chops:$("#chops").checked, normalize:$("#normalize").checked,
     strict_year:$("#strict_year").checked, title_len:+v("title_len"), cookies_browser:v("cookies_browser"),
     rare:$("#rare").checked, sort_ms:$("#sort_ms").checked,
-    year_filter:$("#year_filter").checked, bpm_filter:$("#bpm_filter").checked};
+    year_filter:$("#year_filter").checked, bpm_filter:$("#bpm_filter").checked,
+    expert_mode:$("#debug").checked, parallel_downloads:$("#parallel_downloads").checked,
+    download_workers:downloadWorkers(), secure_dns:$("#secure_dns").checked};
 }
+function downloadWorkers(){ return Math.min(8, Math.max(1, Math.trunc($("#download_workers").valueAsNumber || 2))); }
 function fill(p){
   setSource(p.source);
-  for(const k of ["tags","n_tracks","n_loops","y0","y1","bpm_min","bpm_max","formats","title_len","cookies_browser"]) if(p[k]!==undefined) $("#"+k).value=p[k];
-  for(const k of ["save_mp3","chops","normalize","strict_year","rare","sort_ms","year_filter","bpm_filter"]) if(p[k]!==undefined) $("#"+k).checked=!!p[k];
+  for(const k of ["tags","n_tracks","n_loops","y0","y1","bpm_min","bpm_max","formats","title_len","cookies_browser","download_workers"]) if(p[k]!==undefined) $("#"+k).value=p[k];
+  for(const k of ["save_mp3","chops","normalize","strict_year","rare","sort_ms","year_filter","bpm_filter","parallel_downloads","secure_dns"]) if(p[k]!==undefined) $("#"+k).checked=!!p[k];
   syncFilters();
   onlySel.clear(); (p.only||[]).forEach(k=>onlySel.add(k));
   if(p.prefer==="drums"){ onlySel.add("drums"); p.prefer = "any"; }     // settings of version 1.0
@@ -626,20 +785,69 @@ function toast(msg, actLabel, act){
 }
 
 /* ------------ digging */
-$("#go").onclick = async ()=>{
-  if(lastStatus==="running"){                  // "Stop" — the window is ready for a new dig at once
-    $("#go").disabled=true; $("#go").textContent=t("stopping");
-    try{ await api("/api/stop",{}); }finally{ poll(); }
-    return;
+function mainButtonStops(){
+  const active = jobs.active;
+  if(!active || active.kind==="rerun") return false;
+  if(!active.form) return true;
+  const draft = params();
+  return Object.keys(draft).every(key=>JSON.stringify(draft[key])===JSON.stringify(active.form[key]));
+}
+function renderJobs(){
+  const stops = mainButtonStops(), go = $("#go"), list = $("#jobQueue");
+  go.disabled = goPending;
+  go.textContent = t(stops ? "stop" : "dig");
+  go.classList.toggle("stop", stops);
+  const rows = jobs.queue.map(job=>[job, false]);
+  if(jobs.active && (!stops || rows.length)) rows.unshift([jobs.active, true]);
+  const key = JSON.stringify([LANG, rows.map(([job, active])=>[job.id, active])]);
+  if(list.dataset.rows===key) return;
+  list.dataset.rows = key;
+  list.hidden = !rows.length;
+  list.replaceChildren(...rows.map(([job, active])=>{
+    const row = document.createElement("li"), label = document.createElement("span"), cancel = document.createElement("button");
+    row.classList.toggle("active", active);
+    const name = job.kind==="rerun" ? t("rerunDig", {t:job.label}) : job.label || t(job.kind==="local" ? "myFiles" : "randomDig");
+    label.textContent = label.title = t(active ? "queueActive" : "queueWaiting") + " · " + name;
+    cancel.className = "ghost"; cancel.textContent = "×";
+    cancel.title = t(active ? "stop" : "queueCancel") + " · " + name;
+    cancel.setAttribute("aria-label", cancel.title);
+    cancel.onclick = async ()=>{
+      cancel.disabled = true;
+      try{ await updateJobs("/api/stop", {id:job.id}); }finally{ cancel.disabled = false; }
+    };
+    row.append(label, cancel);
+    return row;
+  }));
+}
+for(const event of ["input","change","click"]) $(".counter").addEventListener(event, renderJobs);
+async function updateJobs(path, body){
+  try{
+    const r = await api(path, body);
+    if(r.error){ toast(r.error); return; }
+    jobs = {active:r.active, queue:r.queue};
+    renderJobs();
+    startPolling();
+    return r;
+  }catch(e){ toast(e.message); }
+}
+$("#go").onclick = async e=>{
+  if(e?.ctrlKey && videoLink($("#tags").value)){ openVideoDownload(); return; }
+  const stops = mainButtonStops();
+  goPending = true; renderJobs();
+  try{
+    const r = stops ? await updateJobs("/api/stop", {id:jobs.active.id}) : await updateJobs("/api/dig", params());
+    if(r?.queued) toast(t("queued"));
+  }finally{
+    goPending = false; renderJobs();
   }
-  const r = await api("/api/dig", params());
-  if(r.error){toast(r.error);return}
-  logSince = 0; $("#log").textContent = "";   // old crates stay on screen
-  startPolling();
 };
+$("#tags").addEventListener("keydown",e=>{
+  if(e.key!=="Enter" || e.isComposing || e.repeat) return;
+  e.preventDefault();
+  $("#go").onclick(e);
+});
 function startPolling(){
   clearTimeout(polling); polling=null; ++pollGeneration;
-  pollJob=null;
   poll();
 }
 function curText(s){
@@ -657,13 +865,26 @@ async function poll(){
   let s; try{ s = await api("/api/state?since="+logSince); }catch(e){ return; }
   if(generation!==pollGeneration) return;
   if(revision!==favoriteRevision) return;
-  if(pollJob && s.job_id && pollJob!==s.job_id){ pollJob=s.job_id; logSince=0; $("#log").textContent=""; return; }
+  if(pollJob && s.job_id && pollJob!==s.job_id){
+    logSince=0; $("#log").textContent="";
+    // The last crate may have been saved between polls, before the next job started.
+    const ses = await api("/api/session").catch(()=>null);
+    if(generation!==pollGeneration || revision!==favoriteRevision) return;
+    if(ses) for(const d of ses.digs) if(d.name!==s.dig) renderDig(d.name, d.tracks, d.running);
+    pollJob=s.job_id;
+    jobs = {active:s.active, queue:s.queue};
+    renderJobs();
+    return;
+  }
   if(s.job_id) pollJob=s.job_id;
+  if(s.status!=="running" && !s.queue.length && s.found_cookies
+    && lastSnap?.active?.form?.cookies_browser===$("#cookies_browser").value){
+    $("#cookies_browser").value=s.found_cookies;
+  }
   lastStatus = s.status; lastSnap = s;
   const running = s.status==="running";
-  $("#go").disabled = false;
-  $("#go").textContent = running ? t("stop") : t("dig");
-  $("#go").classList.toggle("stop", running);
+  jobs = {active:s.active, queue:s.queue};
+  renderJobs();
   if(s.status!=="idle") $("#progress").hidden = false;
   $("#cur").textContent = curText(s);
   $("#meter").style.width = (s.progress*100)+"%";
@@ -671,10 +892,12 @@ async function poll(){
   logSince=s.log_total;
   try{
     if(s.dig){ renderDig(s.dig, s.tracks, running);
-      if(scrollToNew){ scrollToNew = false; document.querySelector(`.digsec[data-dig="${CSS.escape(s.dig)}"]`)?.scrollIntoView({behavior:"smooth"}); } }
+      if(s.active?.kind==="rerun" && scrolledRerun!==s.job_id){
+        scrolledRerun = s.job_id;
+        document.querySelector(`.digsec[data-dig="${CSS.escape(s.dig)}"]`)?.scrollIntoView({behavior:"smooth"});
+      } }
   }catch(e){ console.error("Unable to display crate", e); }
-  if(s.found_cookies) $("#cookies_browser").value = s.found_cookies;
-  if(!running && !s.busy){ pollInFlight="done"; loadHistory(); if(s.status==="error" || s.note) $("#logBox").open = true;
+  if(!running && !s.busy && !s.queue.length){ pollInFlight="done"; loadHistory(); if(s.status==="error" || s.note) $("#logBox").open = true;
   }
   }finally{
     const done=pollInFlight==="done";
@@ -695,9 +918,7 @@ async function uploadAndCut(files){
     if(r.error){toast(r.error);continue} out.push(r);
   }
   if(!out.length) return;
-  const r=await api("/api/dig_local",{files:out,params:params()});
-  if(r.error){toast(r.error);return}
-  logSince=0;$("#log").textContent="";startPolling();
+  await updateJobs("/api/dig_local",{files:out,params:params()});
 }
 const drop=$("#drop");
 drop.onclick=()=>$("#pick").click();
@@ -705,28 +926,37 @@ drop.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();$("#pick"
 $("#pick").onchange=e=>{uploadAndCut(e.target.files);e.target.value=""};
 document.addEventListener("dragover", e=>{
   e.preventDefault();
-  if(dragLoop){ e.dataTransfer.dropEffect = "none"; return; }   // a loop is being dragged out into a folder
-  if(dragTrack){                                   // the whole left column accepts a record from the list
+  if(dragTrack || dragLoop){                       // the whole left column accepts a loop or record
     const inside = counter.contains(e.target);
-    counter.classList.toggle("take", inside);
-    e.dataTransfer.dropEffect = inside ? "copy" : "none";
+    const canRerun = inside && !!(dragTrack || dragLoop.track);
+    counter.classList.toggle("take", canRerun);
+    e.dataTransfer.dropEffect = canRerun ? "copy" : "none";
   } else drop.classList.add("over");
 });
 document.addEventListener("dragleave", e=>{ if(!e.relatedTarget){ drop.classList.remove("over"); counter.classList.remove("take"); } });
 document.addEventListener("drop", e=>{
   e.preventDefault(); drop.classList.remove("over");
-  if(dragLoop) return;
+  if(dragLoop){
+    const tr = dragLoop.track, inside = counter.contains(e.target);
+    endTrackDrag();
+    if(tr && inside) rerun(tr);
+    return;
+  }
   if(dragTrack){ const tr = dragTrack, inside = counter.contains(e.target); endTrackDrag(); if(inside) rerun(tr); return; }
   if(e.dataTransfer?.files?.length) uploadAndCut(e.dataTransfer.files);
 });
 
 /* ------------ re-running a record with the current settings */
-let dragTrack = null, dragLoop = false;
+let dragTrack = null, dragLoop = null;
 const counter = $(".counter");
 function settingsLabel(){
   const lab = id => $(`#${id} button[aria-pressed=true]`)?.textContent || "";
   const what = onlySel.size ? t("onlyWhat", {list: onlyList().map(kindName).join(t("or"))}) : lab("prefer").toLowerCase();
   return `${lab("mode")}, ${what}, ${lab("bars")}`;
+}
+function showRerunDrop(tr){
+  $("#dropText").textContent = t("dropRelease", {t:tr.title, s:settingsLabel()});
+  $("#dropSub").hidden = true;
 }
 function startTrackDrag(e, dig, tr, rec){
   dragTrack = {dig, id:tr.id, title:tr.title};
@@ -734,8 +964,7 @@ function startTrackDrag(e, dig, tr, rec){
   e.dataTransfer.setData("text/plain", `${tr.artist} — ${tr.title}`);
   if(tr.thumb) e.dataTransfer.setDragImage(rec.querySelector(".sleeve"), 30, 30);
   rec.classList.add("dragsrc");
-  $("#dropText").textContent = t("dropRelease", {t:tr.title, s:settingsLabel()});
-  $("#dropSub").hidden = true;
+  showRerunDrop(tr);
 }
 function endTrackDrag(){
   dragTrack = null; counter.classList.remove("take");
@@ -743,12 +972,9 @@ function endTrackDrag(){
   $("#dropText").textContent = t("dropText"); $("#dropSub").hidden = false;
 }
 async function rerun(tr){
-  if(lastStatus==="running"){ toast(t("rerunWait")); return; }
-  const r = await api("/api/rerun", {dig:tr.dig, id:tr.id, params:params()});
-  if(r.error){ toast(r.error); return; }
-  logSince = 0; $("#log").textContent = ""; scrollToNew = true;
-  toast(t("rerunning", {t:tr.title, s:settingsLabel()}));
-  startPolling();
+  const label = settingsLabel();
+  const r = await updateJobs("/api/rerun", {dig:tr.dig, id:tr.id, params:params()});
+  if(r) toast(r.queued ? t("queued") : t("rerunning", {t:tr.title, s:label}));
 }
 
 /* ------------ the screen: all crates of this session one after another */
@@ -812,7 +1038,7 @@ function renderDig(dig, tracks, running){
   const have = new Set([...body.querySelectorAll(".record")].map(e=>e.dataset.id));
   for(const tr of tracks){
     const tdig = tr.dig || dig, rid = (tr.dig ? tr.dig+"|" : "") + tr.id;   // in Favorites, records come from different crates
-    const shown = tr.loops.map(l=>Object.assign(l,{dig:tdig})).filter(l=>!hidden.has(uid(l)));
+    const shown = tr.loops.map(l=>Object.assign(l,{dig:tdig})).filter(l=>!hidden.has(uid(l)) && !permanentlyDeleted.has(uid(l)));
     if(have.has(rid)){ shown.forEach(l=>updateLoopFlags(l)); continue; }
     const loops = shown.filter(l=>!document.querySelector(`.loop[data-uid="${CSS.escape(uid(l))}"]`));  // already on screen
     if(!loops.length) continue;
@@ -820,7 +1046,7 @@ function renderDig(dig, tracks, running){
     rec.innerHTML = `<div class="sleeve" style="${tr.thumb?`background-image:url('${esc(tr.thumb)}')`:""}"></div>
       <div><h4 class="rtitle">${esc(tr.title)}</h4><p class="rartist"></p><div class="loops"></div></div>`;
     const lbox = rec.querySelector(".loops");
-    for(const l of loops){ rendered[uid(l)] = l; lbox.append(loopRow(l)); }
+    for(const l of loops){ rendered[uid(l)] = l; lbox.append(loopRow(l, tr)); }
     if(tr.src || tr.url)                       // has a source or a link — can be re-run
       for(const h of [rec.querySelector(".sleeve"), rec.querySelector(".rtitle")]){
         h.draggable = true;
@@ -835,6 +1061,7 @@ function renderDig(dig, tracks, running){
     body.insertAdjacentHTML("beforeend", `<p class="pending">${esc(t("pending"))}</p>`);
   if(!running && !body.querySelector(".record")) sec.remove();
   updateCount();
+  return sec.isConnected ? sec : null;
 }
 function fillRecord(rec){              // record caption in the current language
   const tr = rec._t;
@@ -861,7 +1088,7 @@ function updateLoopFlags(l, el){
   w.classList.toggle("on", !!l.wrong); w.setAttribute("aria-pressed", !!l.wrong);
   w.title = l.wrong ? t("wrongOnTitle") : t("wrongTitle");
 }
-function dbgTitle(l){                  // Debugging mode: what the analyzer knew about the loop (hover the caption)
+function dbgTitle(l){                  // Expert Mode: analyzer readings on the loop caption
   const d = l.dbg || {};
   const parts = [`${t("dbgGrade")} ${l.grade ?? "—"}`, `${t("dbgSeam")} ${l.seam || "—"}`, `${t("dbgPos")} ${l.src_start}–${l.src_end} s`];
   return parts.join(" · ") + (Object.keys(d).length ? "\n" + Object.entries(d).map(([k, v])=>`${k}=${v}`).join("  ") : "");
@@ -877,6 +1104,9 @@ function fillLoop(el, l){              // all captions of a loop in the current 
   const timing = l.phrase_fit ? t(l.free ? "phraseFree" : "phraseFit",{bars:l.bars, bw, bpm:l.bpm, st})
     : (l.free ? t("free",{bars:l.bars, bw, bpm:l.bpm}) : t("was",{bpm:l.real_bpm, st}));
   el.querySelector(".play").setAttribute("aria-label", t("play",{name:l.name}));
+  const pick = el.querySelector(".jam-pick");
+  pick.title = t("jamPick", {name:l.name}); pick.setAttribute("aria-label", pick.title);
+  pick.hidden = !jamAnchor; pick.checked = jamPicks.has(uid(l));
   el.querySelector(".lname").title = t("dragOut");
   el.querySelector(".copy").title = t("copyTitle");
   el.querySelector(".meta").innerHTML = esc(kindTxt + t("meta",{bars:l.bars, bw, steps:l.steps, sw:pl(l.steps,"steps"), cam:validCamelot(l.camelot)?l.camelot:"—"}))
@@ -890,20 +1120,32 @@ function fillLoop(el, l){              // all captions of a loop in the current 
   const tr = el.querySelector(".trash"); tr.title = t("trashTitle"); tr.setAttribute("aria-label", t("trashAria"));
   const ch = el.querySelector(".chop");
   if(ch){ ch.title = t("chopTitle"); ch.setAttribute("aria-label", t("chopAria")); }
+  paintLoopColor(l, el);
   updateLoopFlags(l, el);
 }
-function loopRow(l){
+function loopRow(l, tr){
   const el = document.createElement("div"); el.className="loop"; el.dataset.uid=uid(l);
   el.style.setProperty("--hue", hue(l.camelot));
   const drumsOnly = (l.kind || (l.drums ? "drums" : null)) === "drums" && !l.mixed;
   if(drumsOnly) el.classList.add("drums");
-  el.innerHTML = `<button class="play">${ICON_PLAY}</button>
+  el.innerHTML = `<input class="jam-pick" type="checkbox" hidden><button class="loop-bookmark" type="button" hidden></button><button class="play">${ICON_PLAY}</button>
     <div class="lname"><div class="big"><span class="keychip">${esc(l.key)}</span>${l.bpm}</div>
       <div class="small"><button class="copy">${esc(l.name)}</button></div>
       <div class="meta"></div></div>
     <canvas class="wave"></canvas>
     <div class="acts"><button class="icon wrong dbgonly">👎</button><button class="icon fav">★</button><button class="icon save">${ICON_SAVE}</button>${drumsOnly ? `<button class="icon chop">${ICON_CHOP}</button>` : ""}<button class="icon trash">${ICON_TRASH}</button></div>`;
   el.querySelector(".play").onclick = ()=>toggleLoop(l, el);
+  el.querySelector(".loop-bookmark").onclick = ()=>setLoopColor(l, el, null);
+  el.oncontextmenu = e=>{
+    if(!jamPatterns) return;
+    e.preventDefault();
+    const next = (loopPreferences.get(uid(l))?.color ?? -1) + 1;
+    setLoopColor(l, el, next < LOOP_COLORS.length ? next : null);
+  };
+  el.querySelector(".jam-pick").onchange = e=>markJamLoop(l, e.target.checked);
+  el.querySelector(".jam-pick").onkeydown = e=>{
+    if(e.key==="Enter" && !e.repeat){ e.preventDefault(); e.target.click(); }
+  };
   el.querySelector(".wave").onclick = ()=>toggleLoop(l, el);
   el.querySelector(".copy").onclick = ()=>{navigator.clipboard?.writeText(l.name); toast(t("copied",{name:l.name}))};
   el.querySelector(".fav").onclick = async ()=>{
@@ -925,7 +1167,7 @@ function loopRow(l){
     }
   };
   el.querySelector(".save").onclick = ()=>saveLoop(l);
-  el.querySelector(".wrong").onclick = async ()=>{      // Debugging mode: mark as a wrong match (or unmark)
+  el.querySelector(".wrong").onclick = async ()=>{      // Expert Mode: mark as a wrong match (or unmark)
     const r = await api("/api/wrong",{dig:l.dig, name:l.name, on:!l.wrong});
     if(r.error){ toast(r.error); return; }
     l.wrong = r.wrong; updateLoopFlags(l);
@@ -934,12 +1176,14 @@ function loopRow(l){
   el.draggable = true;                    // the loop file can be dragged into an Explorer / Finder folder
   el.ondragstart = e=>{
     if(e.target !== el) return;
-    dragLoop = true; el.classList.add("dragout");
+    const track = tr.src || tr.url ? {dig:l.dig, id:tr.id, title:tr.title} : null;
+    dragLoop = {track}; el.classList.add("dragout");
+    if(track) showRerunDrop(track);
     e.dataTransfer.effectAllowed = "copy";
     e.dataTransfer.setData("DownloadURL", `audio/wav:${l.name}.wav:${location.origin}${fileUrl(l)}`);
   };
-  el.ondragend = ()=>{ dragLoop = false; el.classList.remove("dragout"); drop.classList.remove("over"); };
-  el.querySelector(".trash").onclick = ()=>trashLoop(l, el);
+  el.ondragend = ()=>{ dragLoop = null; el.classList.remove("dragout"); drop.classList.remove("over"); endTrackDrag(); };
+  el.querySelector(".trash").onclick = e=>e.ctrlKey ? deleteLoop(l,el) : trashLoop(l, el);
   const ch = el.querySelector(".chop");
   if(ch) ch.onclick = ()=>chopLoop(l, ch);
   el.onmouseenter = ()=>highlight(l); el.onmouseleave = ()=>highlight(null);
@@ -988,6 +1232,29 @@ async function chopLoop(l, btn){
   }catch(e){ toast(t("chopFail")); }
   finally{ btn.disabled = false; }
 }
+const permanentlyDeleted = new Set();
+async function deleteLoop(l,el){
+  const button=el.querySelector(".trash"), id=uid(l);
+  if(button.disabled) return;
+  button.disabled=true;
+  try{
+    const r=await api("/api/delete_loop",{dig:l.dig,name:l.name});
+    if(r.error){ toast(t(r.error)); return; }
+    permanentlyDeleted.add(id);
+    if(voices[id] && Object.keys(voices).length===1) stopAllLoops(false);
+    else stopLoop(id);
+    jamPicks.delete(id); jamUndo=null;
+    loopPreferences.delete(id); saveLoopPreferences();
+    const rec=el.closest(".record"), sec=el.closest(".digsec");
+    el.remove();
+    if(!rec.querySelector(".loop")) rec.remove();
+    if(!sec.querySelector(".record")) sec.remove();
+    delete rendered[id]; hidden.delete(id); dropBuffer(id);
+    updateCount(); updateJam(); loadHistory();
+    toast(t("deletedLoop",{name:l.name}));
+  }catch(e){ toast(e.message); }
+  finally{ button.disabled=false; }
+}
 function trashLoop(l, el){
   const id = uid(l);
   stopLoop(id);
@@ -1026,6 +1293,7 @@ function updateCount(){
   pruneLoopState();
   highlight(null);                      // apply the active filter to newly rendered or restored loops
   updateLoopCount();
+  renderColorJams();
   if(!document.querySelector("#records .digsec") && !$("#records .empty"))
     $("#records").innerHTML = `<div class="empty"><strong>${esc(t("emptyTitle"))}</strong>${esc(t("emptyText"))}</div>`;
 }
@@ -1049,7 +1317,7 @@ function camelotOf(tonic, mode){
   return `${((rel*7)%12+7)%12+1}${mode==="maj"?"B":"A"}`;
 }
 function jamCamelot(o, m){             // Camelot code of loop o when played under master voice m (null = out of tune)
-  if(!$("#syncRate").checked) return o.camelot;
+  if(!jamFollowsTempo()) return o.camelot;
   const k = /^([A-G]#?)(maj|min)$/.exec(o.key || ""); if(!k) return o.camelot;
   const cents = 1200*Math.log2(m.bpm / o.bpm) + (o.tuning_cents||0) - (m.l.tuning_cents||0);
   const semis = Math.round(cents/100);
@@ -1057,7 +1325,7 @@ function jamCamelot(o, m){             // Camelot code of loop o when played und
   return camelotOf((NOTE_IDX[k[1]] + semis + 1200) % 12, k[2]);
 }
 function highlight(l){
-  const m = master();
+  const m = jamReference();
   const hideIncompatible = !!m && $("#hideIncompatible").checked;
   let visibilityChanged = false;
   document.documentElement.style.setProperty("--chue", m ? hue(m.l.camelot) : "");
@@ -1077,6 +1345,10 @@ function highlight(l){
   document.querySelectorAll("#records .record").forEach(rec=>{
     rec.hidden = hideIncompatible && !rec.querySelector(".loop:not([hidden])");
   });
+  if(!hideIncompatible){
+    document.documentElement.style.removeProperty("--jam-scroll-head");
+    document.documentElement.style.removeProperty("--jam-scroll-room");
+  }
   if(visibilityChanged) updateLoopCount();
 }
 function drawWave(cv, peaks, pos){
@@ -1096,48 +1368,280 @@ function drawWave(cv, peaks, pos){
 }
 let historyData = null;
 async function loadHistory(){ historyData = await api("/api/digs"); renderHistory(); }
+const history = $("#history"), historyOptions = $("#historyOptions"), pendingCrates = new Set();
+const historyPin=$("#historyPin");
+function positionHistory(){
+  const rect=historyPin.getBoundingClientRect();
+  const pinned=rect.top<12;
+  history.classList.toggle("pinned",pinned);
+  history.style.left=pinned ? rect.left+"px" : "";
+  history.style.width=pinned ? rect.width+"px" : "";
+}
+window.addEventListener("scroll",positionHistory,{passive:true});
+window.addEventListener("resize",positionHistory);
+positionHistory();
 function renderHistory(){
   const r = historyData;
-  $("#history").innerHTML = `<option value="">${esc(t("historyPh"))}</option>`
-    + `<option value="${FAV}">${esc(t("favOption",{n:r.favs, w:pl(r.favs,"loops")}))}</option>`
-    + r.digs.map(d=>`<option value="${esc(d.name)}">${esc(d.name)} (${d.loops} ${pl(d.loops,"loops")})</option>`).join("");
+  const markup = `<button type="button" data-dig="${FAV}">${esc(t("favOption",{n:r.favs, w:pl(r.favs,"loops")}))}</button>`
+    + r.digs.map(d=>`<button type="button" data-dig="${esc(d.name)}">${esc(d.name)} (${d.loops} ${pl(d.loops,"loops")})</button>`).join("");
+  if(historyOptions._markup === markup) return;
+  historyOptions._markup = markup;
+  const focused = historyOptions.contains(document.activeElement) ? document.activeElement.dataset.dig : null;
+  const top = historyOptions.scrollTop;
+  historyOptions.innerHTML = markup;
+  if(focused) (historyOptions.querySelector(`button[data-dig="${CSS.escape(focused)}"]`) || history.querySelector("summary"))
+    .focus({preventScroll:true});
+  historyOptions.scrollTop = top;
 }
 async function showFavorites(){
+  const m = await api("/api/favorites");
+  if(m.error){ toast(m.error); return; }
+  if(m.tracks.length){
+    const saved = await api("/api/session",{action:"add",dig:FAV});
+    if(saved.error){ toast(saved.error); return; }
+  }
   const old = document.querySelector(`.digsec[data-dig="${CSS.escape(FAV)}"]`);
   if(old){ old.querySelectorAll(".loop").forEach(e=>stopLoop(e.dataset.uid)); old.remove(); pruneLoopState(); }  // refresh
-  const m = await api("/api/favorites");
   if(!m.tracks.length){ toast(t("favEmpty")); updateCount(); return; }
-  await api("/api/session",{action:"add",dig:FAV});
-  renderDig(FAV, m.tracks, false);
-  const sec = document.querySelector(`.digsec[data-dig="${CSS.escape(FAV)}"]`);
-  if(sec) sec.scrollIntoView({behavior:"smooth"});
+  if(renderDig(FAV, m.tracks, false)) toast(t("historyAdded",{name:digLabel(FAV).title}));
   else toast(t("favAllShown"));
 }
-$("#history").onchange = async e=>{
-  const name = e.target.value; e.target.value = ""; if(!name) return;
-  if(name===FAV) return showFavorites();
-  const m = await api("/api/dig?name="+encodeURIComponent(name));
-  if(m.error){toast(m.error);return}
-  await api("/api/session",{action:"add",dig:name});
-  renderDig(name, m.tracks||[], false);
-  document.querySelector(`.digsec[data-dig="${CSS.escape(name)}"]`)?.scrollIntoView({behavior:"smooth"});
+historyOptions.onclick = async e=>{
+  const name = e.target.closest("button[data-dig]")?.dataset.dig;
+  if(!name || pendingCrates.has(name)) return;
+  pendingCrates.add(name);
+  try{
+    if(name===FAV){ await showFavorites(); return; }
+    const existing = $(`.digsec[data-dig="${CSS.escape(name)}"]`);
+    if(existing){ toast(t("historyShown",{name:digLabel(name,existing._rerunTitle).title})); return; }
+    const m = await api("/api/dig?name="+encodeURIComponent(name));
+    if(m.error){ toast(m.error); return; }
+    const saved = await api("/api/session",{action:"add",dig:name});
+    if(saved.error){ toast(saved.error); return; }
+    const sec = renderDig(name, m.tracks||[], false);
+    toast(sec ? t("historyAdded",{name:digLabel(name,sec._rerunTitle).title}) : t("historyEmpty"));
+  }catch(e){ toast(e.message); }
+  finally{ pendingCrates.delete(name); }
+};
+document.addEventListener("pointerdown",e=>{ if(history.open && !history.contains(e.target)) history.open=false; });
+history.onkeydown = e=>{
+  if(e.code==="Space") e.stopPropagation();
+  if(e.key==="Escape" && history.open){
+    history.open=false;
+    history.querySelector("summary").focus({preventScroll:true});
+  }
+};
+function videoLink(value){
+  try{
+    const url=new URL(value.trim()), host=url.hostname.toLowerCase();
+    return ["http:","https:"].includes(url.protocol)
+      && ["youtube.com","www.youtube.com","m.youtube.com","music.youtube.com","youtu.be","www.youtu.be","www.youtube-nocookie.com"].includes(host);
+  }catch(e){ return false; }
+}
+const videoDialog=$("#videoDialog");
+let videoRequest=null, videoDetails=null, videoBusy=false;
+function videoTime(value){
+  const seconds=Math.floor(value), minutes=Math.floor(seconds/60);
+  const pair=n=>String(n).padStart(2,"0");
+  return (videoDetails.duration>=3600 ? pair(Math.floor(minutes/60))+":"+pair(minutes%60) : pair(minutes))
+    + ":"+pair(seconds%60);
+}
+function parseVideoTime(value){
+  const parts=value.trim().split(":").map(v=>/^\d+(?:\.\d+)?$/.test(v) ? +v : NaN);
+  if(!parts.length || parts.length>3 || parts.some(v=>!Number.isFinite(v)) || parts.slice(1).some(v=>v>=60)) return NaN;
+  return parts.reduce((total,value)=>total*60+value,0);
+}
+function syncVideoRange(){
+  $("#videoFromText").value=videoTime(+$("#videoFrom").value);
+  $("#videoToText").value=videoTime(+$("#videoTo").value);
+  const isMp3=$("#videoFormat").value==="mp3";
+  $("#videoQualityField").hidden=isMp3;
+  const needsFfmpeg=!videoDetails.ffmpeg && (isMp3
+    || +$("#videoFrom").value>0 || +$("#videoTo").value<videoDetails.duration-.05);
+  $("#videoDownload").disabled=videoBusy || needsFfmpeg;
+  $("#videoStatus").textContent=!videoDetails.ffmpeg ? t("videoNeedsFfmpeg") : "";
+  $("#videoStatus").classList.toggle("error",needsFfmpeg);
+}
+async function openVideoDownload(){
+  if(videoBusy || videoDialog.open) return;
+  videoRequest=new AbortController();
+  const request=videoRequest, url=$("#tags").value.trim(), form=params();
+  videoDetails=null;
+  $("#videoTitle").textContent=t("videoLoading");
+  $("#videoControls").hidden=true;
+  $("#videoProgress").hidden=true;
+  $("#videoStatus").textContent="";
+  videoDialog.showModal();
+  try{
+    const r=await fetch("/api/video_info",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({url,params:form}),signal:request.signal});
+    const info=await r.json();
+    if(info.error) throw new Error(t(info.error));
+    if(videoRequest!==request || !videoDialog.open) return;
+    videoDetails={...info,url,form};
+    $("#videoTitle").textContent=info.title;
+    $("#videoFormat").value="mp4";
+    $("#videoQuality").replaceChildren(new Option(t("videoBest"),""),
+      ...(info.qualities||[]).map(height=>new Option(`${height}p`,height)));
+    for(const id of ["videoFrom","videoTo"]){ $("#"+id).max=info.duration; }
+    $("#videoFrom").value=0; $("#videoTo").value=info.duration;
+    $("#videoControls").hidden=false;
+    syncVideoRange();
+  }catch(e){ if(e.name!=="AbortError") $("#videoTitle").textContent=e.message; }
+}
+for(const id of ["videoFrom","videoTo"]){
+  $("#"+id).oninput=()=>{
+    if(id==="videoFrom") $("#videoFrom").value=Math.min(+$("#videoFrom").value,+$("#videoTo").value-.1);
+    else $("#videoTo").value=Math.max(+$("#videoTo").value,+$("#videoFrom").value+.1);
+    syncVideoRange();
+  };
+  $("#"+id+"Text").onchange=e=>{
+    const value=parseVideoTime(e.target.value), from=id==="videoFrom" ? value : +$("#videoFrom").value;
+    const to=id==="videoTo" ? value : +$("#videoTo").value;
+    if(!Number.isFinite(value) || from<0 || to>videoDetails.duration || to<=from){
+      syncVideoRange(); $("#videoStatus").textContent=t("videoRangeInvalid"); return;
+    }
+    $("#"+id).value=value;
+    syncVideoRange();
+  };
+}
+$("#videoFormat").onchange=syncVideoRange;
+$("#videoClose").onclick=()=>videoDialog.close();
+videoDialog.addEventListener("cancel",e=>{ if(videoBusy) e.preventDefault(); });
+videoDialog.addEventListener("close",()=>{
+  videoRequest?.abort(); videoRequest=null; videoDetails=null;
+});
+function showVideoProgress(stage, fraction){
+  const bar=$("#videoProgress"), status=$("#videoStatus"), label=t(stage);
+  bar.hidden=false;
+  if(Number.isFinite(fraction)) bar.value=fraction;
+  else bar.removeAttribute("value");
+  if(status.textContent!==label) status.textContent=label;
+}
+$("#videoDownload").onclick=async ()=>{
+  if(videoBusy || !videoDetails) return;
+  videoBusy=true;
+  $("#videoClose").disabled=true;
+  $("#videoDialog").querySelectorAll("input,select").forEach(e=>e.disabled=true);
+  $("#videoDownload").disabled=true;
+  $("#videoStatus").textContent="";
+  $("#videoStatus").classList.remove("error");
+  $("#videoProgress").hidden=true;
+  const polling=new AbortController();
+  let writer, timer;
+  try{
+    const format=$("#videoFormat").value;
+    if(window.showSaveFilePicker){
+      const suggestedName=(videoDetails.title.replace(/[<>:"/\\|?*]/g,"_").slice(0,140) || "video")+"."+format;
+      const handle=await window.showSaveFilePicker({suggestedName,
+        types:[{description:format.toUpperCase(),accept:{[format==="mp3"?"audio/mpeg":"video/mp4"]:["."+format]}}]});
+      writer=await handle.createWritable();
+    }
+    const id=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");
+    const poll=async()=>{
+      try{
+        const r=await fetch(`/api/video_progress?id=${id}`,{signal:polling.signal});
+        const {stage,fraction}=await r.json();
+        if(stage && !polling.signal.aborted) showVideoProgress(stage==="processing" ? "videoProcessing" : "videoDownloading",fraction);
+      }catch(e){}
+      if(!polling.signal.aborted) timer=setTimeout(poll,400);
+    };
+    showVideoProgress("videoDownloading");
+    timer=setTimeout(poll,400);
+    const quality=$("#videoQuality").value;
+    const r=await fetch("/api/video_download",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({id,url:videoDetails.url,params:videoDetails.form,format,quality:format==="mp4" && quality ? +quality : null,
+        start:+$("#videoFrom").value,end:+$("#videoTo").value}),signal:videoRequest.signal});
+    polling.abort(); clearTimeout(timer);
+    if(!r.ok){ const error=await r.json(); throw new Error(t(error.error || "videoDownloadFailed")); }
+    const bytes=+r.headers.get("Content-Length");
+    let received=0;
+    showVideoProgress("videoSaving",bytes ? 0 : null);
+    const stream=r.body.pipeThrough(new TransformStream({transform(chunk, controller){
+      received+=chunk.byteLength;
+      if(bytes) $("#videoProgress").value=received/bytes;
+      controller.enqueue(chunk);
+    }}));
+    if(writer){ await stream.pipeTo(writer); writer=null; }
+    else{
+      const blob=await new Response(stream,{headers:{"Content-Type":r.headers.get("Content-Type")||"application/octet-stream"}}).blob();
+      const link=document.createElement("a");
+      const header=r.headers.get("Content-Disposition") || "", name=/filename\*=UTF-8''([^;]+)/i.exec(header);
+      link.download=name ? decodeURIComponent(name[1]) : "video."+format;
+      link.href=URL.createObjectURL(blob); document.body.append(link); link.click(); link.remove();
+      setTimeout(()=>URL.revokeObjectURL(link.href),60000);
+    }
+    showVideoProgress("videoDone",1);
+  }catch(e){
+    if(writer) await writer.abort().catch(()=>{});
+    $("#videoProgress").hidden=true;
+    $("#videoStatus").classList.toggle("error",e.name!=="AbortError");
+    $("#videoStatus").textContent=e.name==="AbortError" ? "" : e.message;
+  }finally{
+    polling.abort(); clearTimeout(timer);
+    videoBusy=false;
+    $("#videoClose").disabled=false;
+    $("#videoDialog").querySelectorAll("input,select").forEach(e=>e.disabled=false);
+    $("#videoDownload").disabled=false;
+  }
+};
+$("#addAll").onclick = async ()=>{
+  const button = $("#addAll");
+  button.disabled = true;
+  try{
+    const r = await api("/api/session", {action:"add_all"});
+    if(r.error){ toast(r.error); return; }
+    for(const d of r.digs) renderDig(d.name, d.tracks, lastStatus==="running" && d.name===lastSnap?.dig);
+  }catch(e){ toast(e.message); }
+  finally{ button.disabled = false; }
 };
 $("#clearScreen").onclick = ()=>{
   if(!document.querySelector("#records .digsec")) return;
-  stopAllLoops();
+  stopAllLoops(false);
   document.querySelectorAll("#records .digsec").forEach(e=>e.remove());
   hidden.clear(); api("/api/session",{action:"clear"}); updateCount();
   toast(t("cleared"));
 };
 $("#openDir").onclick = ()=>api("/api/open",{});
 let DEBUG = false;
-function setDebug(on, save){           // "Debugging": show purity and the wrong-match button on every loop
+function setJamPatterns(on){
+  jamPatterns = !!on;
+  $("#jamPatterns").checked = jamPatterns;
+  $("#jamColors").hidden = !jamPatterns;
+  if(!jamPatterns && colorStart) cancelColorStart();
+  document.querySelectorAll("#records .loop").forEach(el=>{
+    const l=rendered[el.dataset.uid];
+    if(l) paintLoopColor(l,el);
+  });
+  renderColorJams();
+}
+$("#jamPatterns").onchange = e=>{
+  setJamPatterns(e.target.checked);
+  api("/api/settings", {jam_patterns:jamPatterns});
+};
+function setDebug(on, save){
   DEBUG = !!on; $("#debug").checked = DEBUG;
   document.body.classList.toggle("debug", DEBUG);
+  $("#expertDownloads").hidden = !DEBUG;
+  $("#downloadOptions").hidden = !$("#parallel_downloads").checked;
+  $('#bars button[data-v="8"]').hidden = !DEBUG;
+  if(!DEBUG && $("#bars").dataset.value==="8") seg("bars", 4);
+  if(DEBUG) jamAnchor ??= jamReference();
+  else { jamAnchor = jamUndo = null; jamPicks.clear(); }
   document.querySelectorAll("#records .loop").forEach(el=>{ const l = rendered[el.dataset.uid]; if(l) fillLoop(el, l); });
+  updateJam();
   if(save) api("/api/settings", {debug:DEBUG});
 }
 $("#debug").onchange = e=>setDebug(e.target.checked, true);
+$("#secure_dns").onchange = e=>api("/api/settings", {secure_dns:e.target.checked});
+$("#parallel_downloads").onchange = e=>{
+  $("#downloadOptions").hidden = !e.target.checked;
+  api("/api/settings", {parallel_downloads:e.target.checked});
+};
+$("#download_workers").onchange = e=>{
+  e.target.value = downloadWorkers();
+  api("/api/settings", {download_workers:+e.target.value});
+};
 $("#saveDir").onclick = async ()=>{ const r=await api("/api/settings",{out_dir:$("#out_dir").value}); toast(r.error||t("folder",{d:r.out_dir})); loadHistory(); };
 
 /* ------------ ZIP for the Model:Samples: <BPM>/<key>/<loop>.wav */
@@ -1162,7 +1666,39 @@ $("#zipBtn").onclick = async ()=>{
 let ctx=null, gain=null; const buffers={}, voices={};
 const MAX_VOICES=6, BUFFER_BUDGET=96*1024*1024;
 const bufferLoads=new Map(), bufferUse=new Map(), pendingStarts=new Map();
-let voiceOrder=0;
+const jamPicks=new Map();
+const LOOP_COLORS=["#FF9DB0","#B69DFF","#FFFF9D","#CCFF9D"], LOOP_PREFS_KEY="cd_loop_preferences";
+const loopPreferences=new Map();
+try{
+  for(const [id, p] of JSON.parse(localStorage.getItem(LOOP_PREFS_KEY) || "[]")) loopPreferences.set(id, p);
+}catch(e){}
+let voiceOrder=0, jamAnchor=null, jamTempoOverride=null, jamUndo=null, restoringJam=false, exportingJam=false;
+let jamPatterns=false, colorJam=null, colorStart=null, volumeSaveTimer;
+function saveLoopPreferences(){
+  clearTimeout(volumeSaveTimer);
+  try{ localStorage.setItem(LOOP_PREFS_KEY, JSON.stringify([...loopPreferences])); }catch(e){}
+}
+window.addEventListener("pagehide",saveLoopPreferences);
+function paintLoopColor(l, el){
+  const color = jamPatterns && LOOP_COLORS[loopPreferences.get(uid(l))?.color];
+  const bookmark = el.querySelector(".loop-bookmark");
+  if(color) el.style.setProperty("--loop-mark",color);
+  else el.style.removeProperty("--loop-mark");
+  bookmark.hidden = !color;
+  bookmark.title = t("clearLoopColor",{name:l.name});
+  bookmark.setAttribute("aria-label",bookmark.title);
+}
+function setLoopColor(l, el, color){
+  const id=uid(l), old=loopPreferences.get(id);
+  if(colorStart && (old?.color===colorStart.color || color===colorStart.color)) cancelColorStart();
+  const volume=voices[id]?.volume ?? old?.volume;
+  // Insertion order records which loop was marked first in each group.
+  loopPreferences.delete(id);
+  if(color!==null || volume!==undefined) loopPreferences.set(id,{color,volume});
+  saveLoopPreferences();
+  paintLoopColor(l,el);
+  renderColorJams();
+}
 function audio(){ if(!ctx){ ctx=new (window.AudioContext||window.webkitAudioContext)(); gain=ctx.createGain(); gain.gain.value=+$("#vol").value; gain.connect(ctx.destination);} return ctx; }
 function smoothGain(node, value){
   const now=ctx.currentTime;
@@ -1203,62 +1739,294 @@ function getBuf(l){
   return load.promise;
 }
 function master(){ const v=Object.values(voices); return v.length ? v.reduce((a,b)=>a.order<b.order?a:b) : null; }
+function jamReference(){ return jamTempoOverride || jamAnchor || colorJam?.anchor || master(); }
+function jamFollowsTempo(){ return !!(jamTempoOverride || colorJam) || $("#syncRate").checked; }
+function jamRate(l, anchor){
+  return anchor && jamFollowsTempo() ? anchor.bpm/l.bpm : 1;
+}
+function startVoice(l, el, buf, {bpm, t0, rate, volume}){
+  const id=uid(l), src=ctx.createBufferSource(), loopGain=ctx.createGain();
+  src.buffer=buf; src.loop=true; loopGain.gain.value=volume;
+  src.playbackRate.value=rate; src.connect(loopGain); loopGain.connect(gain);
+  const v={src,loopGain,volume,t0,bpm,rate,dur:buf.duration/rate,el,l,order:++voiceOrder};
+  voices[id]=v;
+  src.onended=()=>{ if(voices[id]===v) stopLoop(id); };
+  try{ src.start(t0); }catch(e){ stopLoop(id); throw e; }
+  el.classList.add("playing"); el.querySelector(".play").innerHTML=ICON_STOP;
+  return v;
+}
+function anchorFromVoice({l, bpm, rate, t0}){ return {l, bpm, rate, t0}; }
 async function toggleLoop(l, el){
+  if(colorStart) cancelColorStart();
   const id=uid(l);
-  if(voices[id] || pendingStarts.has(id)){ stopLoop(id); return; }
+  if(voices[id] || pendingStarts.has(id)){
+    if(voices[id] && Object.keys(voices).length===1) stopAllLoops(true, el);
+    else stopLoop(id);
+    return;
+  }
+  if(restoringJam) return;
   if(Object.keys(voices).length+pendingStarts.size>=MAX_VOICES){ toast(t("loopLimit")); return; }
+  jamUndo=null;
   const token={}; pendingStarts.set(id,token); el.setAttribute("aria-busy","true");
+  updateJamStop();
   try{
     const c=audio();
     // Resume inside the input gesture; loading/decode may outlive browser activation.
     const resumed=c.state==="suspended" ? c.resume() : Promise.resolve();
     const [buf]=await Promise.all([getBuf(l),resumed]);
     if(pendingStarts.get(id)!==token || !el.isConnected || !rendered[id]) return;
-    const m=master(), src=c.createBufferSource(), loopGain=c.createGain();
-    src.buffer=buf; src.loop=true; loopGain.gain.value=.75;
-    let rate=1, t0=c.currentTime+.03;
+    const m=jamReference();
+    let t0=c.currentTime+.03;
     if(m){
-      if($("#syncRate").checked) rate=m.bpm/l.bpm;
       const bar=4*60/m.bpm;
-      t0=m.t0+Math.ceil((c.currentTime+.03-m.t0)/bar)*bar;
+      // When auditioning from silence, start immediately and start a fresh bar.
+      if(master()) t0=m.t0+Math.ceil((t0-m.t0)/bar)*bar;
+      else m.t0=t0;
     }
-    src.playbackRate.value=rate; src.connect(loopGain); loopGain.connect(gain);
-    const v={src,loopGain,volume:.75,t0,bpm:m?m.bpm:l.bpm,rate,dur:buf.duration/rate,el,l,order:++voiceOrder};
-    voices[id]=v;
-    src.onended=()=>{ if(voices[id]===v) stopLoop(id); };
-    try{ src.start(t0); }catch(e){ stopLoop(id); throw e; }
-    el.classList.add("playing"); el.querySelector(".play").innerHTML=ICON_STOP;
-    updateJam(); tick();
+    const volume=loopPreferences.get(id)?.volume ?? .75;
+    const v=startVoice(l, el, buf, {t0,bpm:m?.bpm ?? l.bpm,rate:jamRate(l,m),volume});
+    if(DEBUG && !jamAnchor) jamAnchor=anchorFromVoice(v);
+    if($("#hideIncompatible").checked) keepLoopInView(updateJam, el, true);
+    else updateJam();
+    tick();
   }catch(e){ if(pendingStarts.get(id)===token) toast(t("openFail")); }
   finally{
     if(pendingStarts.get(id)===token){ pendingStarts.delete(id); el.removeAttribute("aria-busy"); }
+    updateJamStop();
     trimBuffers();
   }
 }
-function stopLoop(id){
+function stopLoop(id, refresh=true){
   pendingStarts.delete(id);
   const load=bufferLoads.get(id);
   if(load){ bufferLoads.delete(id); load.controller.abort(); }
   const row=voices[id]?.el || document.querySelector(`.loop[data-uid="${CSS.escape(id)}"]`);
   row?.removeAttribute("aria-busy");
-  const v = voices[id]; if(!v) return;
+  const v = voices[id];
+  if(!v){
+    if(refresh) updateJamStop();
+    return;
+  }
+  if(jamPicks.has(id)) jamPicks.set(id,jamItem(v));
   delete voices[id];
+  if(!master()) jamTempoOverride=colorJam=null;
   v.src.onended=null;
   try{ v.src.stop(); }catch(e){}
   v.src.disconnect(); v.src.buffer=null; v.loopGain.disconnect();
   v.el.classList.remove("playing"); v.el.querySelector(".play").innerHTML = ICON_PLAY;
-  drawWave(v.el.querySelector(".wave"), v.l.peaks, -1); updateJam(); trimBuffers();
+  drawWave(v.el.querySelector(".wave"), v.l.peaks, -1);
+  if(refresh){ updateJam(); trimBuffers(); }
 }
-function stopAllLoops(){ for(const id of new Set([...Object.keys(voices),...pendingStarts.keys()])) stopLoop(id); }
-/* "Download jam": the loops playing now, pitched exactly as they play (rate = master BPM / loop BPM),
-   in a ZIP named after the master loop; the server renames them to their new key and BPM */
+function jamItem({l, rate, volume}){ return {dig:l.dig,name:l.name,rate,volume}; }
+function markJamLoop(l, checked){
+  if(!jamAnchor) return;
+  const id=uid(l);
+  if(checked) jamPicks.set(id, jamItem(voices[id] || {l,rate:jamRate(l,jamAnchor),volume:loopPreferences.get(id)?.volume ?? .75}));
+  else jamPicks.delete(id);
+  updateJam();
+}
+function jamItems(){
+  const items=new Map();
+  for(const v of Object.values(voices).sort((a,b)=>a.order-b.order)) items.set(uid(v.l), jamItem(v));
+  for(const [id,item] of jamPicks) if(!items.has(id)) items.set(id,item);
+  return [...items.values()];
+}
+function stopJamVoices(){
+  jamAnchor=jamTempoOverride=colorJam=null;
+  jamPicks.clear();
+  for(const id of new Set([...Object.keys(voices),...pendingStarts.keys()])) stopLoop(id,false);
+}
+function cancelColorStart(){
+  colorStart=null;
+  renderColorJams();
+  updateJamStop();
+}
+function updateJamStop(){
+  $("#jamStop").disabled = !jamReference() && !pendingStarts.size && !colorStart;
+  const next=nextJamTempo(), rebpm=$("#jamRebpm");
+  rebpm.disabled=!next;
+  rebpm.title=next ? t("rebpmNext",{bpm:next.bpm}) : t("rebpm");
+  rebpm.setAttribute("aria-label",rebpm.title);
+}
+async function playColorJam(color){
+  if(!jamPatterns || restoringJam) return;
+  const group = colorGroups()[color];
+  if(!group.length) return;
+  const request={color};
+  colorStart=request;
+  for(const id of pendingStarts.keys()) stopLoop(id,false);
+  renderColorJams();
+  updateJamStop();
+  try{
+    const c=audio(), resumed=c.state==="suspended" ? c.resume() : Promise.resolve();
+    const [bufs]=await Promise.all([Promise.all(group.map(id=>getBuf(rendered[id]))),resumed]);
+    if(colorStart!==request) return;
+    const current=colorGroups()[color], rows=current.map(id=>$(`.loop[data-uid="${CSS.escape(id)}"]`));
+    if(current.length!==group.length || current.some((id,i)=>id!==group[i] || !rows[i])) return;
+    const start=()=>{
+      stopJamVoices();
+      jamUndo=null;
+      const t0=c.currentTime+.03, bpm=rendered[group[0]].bpm;
+      const anchor={l:rendered[group[0]],bpm,rate:1,t0};
+      colorJam={color,anchor};
+      if(DEBUG) jamAnchor=anchor;
+      try{
+        group.forEach((id,i)=>{
+          const l=rendered[id], volume=loopPreferences.get(id).volume ?? .75;
+          startVoice(l,rows[i],bufs[i],{bpm,t0,rate:bpm/l.bpm,volume});
+        });
+      }catch(e){ stopJamVoices(); updateJam(); throw e; }
+      updateJam();
+    };
+    if($("#hideIncompatible").checked) keepLoopInView(start,rows[0],true);
+    else start();
+    tick();
+  }catch(e){ if(colorStart===request) toast(t("openFail")); }
+  finally{ if(colorStart===request) cancelColorStart(); trimBuffers(); }
+}
+function nextJamTempo(){
+  const playing=Object.values(voices).sort((a,b)=>a.order-b.order);
+  const choices=playing.filter((v,i)=>playing.findIndex(other=>other.l.bpm===v.l.bpm)===i).map(v=>v.l);
+  if(choices.length<2 || restoringJam || colorStart) return null;
+  const current=choices.findIndex(l=>l.bpm===jamReference().bpm);
+  return choices[(current+1)%choices.length];
+}
+$("#jamRebpm").onclick=()=>{
+  const reference=nextJamTempo();
+  if(!reference) return;
+  const playing=Object.values(voices).sort((a,b)=>a.order-b.order);
+  const buffers=playing.map(v=>v.src.buffer);
+  const color=colorJam?.color, expert=!!jamAnchor;
+  const {bpm}=reference;
+  const t0=ctx.currentTime+.03;
+  const retime=()=>{
+    for(const v of playing) stopLoop(uid(v.l),false);
+    jamTempoOverride={l:reference,bpm,t0,rate:1};
+    if(expert) jamAnchor=jamTempoOverride;
+    if(color!==undefined) colorJam={color,anchor:jamTempoOverride};
+    for(const [id,item] of jamPicks){
+      const l=rendered[id];
+      if(l) jamPicks.set(id,{...item,rate:bpm/l.bpm});
+    }
+    playing.forEach((v,i)=>startVoice(v.l,v.el,buffers[i],{bpm,t0,rate:bpm/v.l.bpm,volume:v.volume}));
+    updateJam();
+  };
+  if($("#hideIncompatible").checked) keepLoopInView(retime,playing.find(v=>v.l===reference)?.el,true);
+  else retime();
+};
+function visibleJamRow(preferred){
+  const bottom = $("#jam").getBoundingClientRect().top;
+  const middle = bottom/2;
+  const visible = rect=>rect.height > 0 && rect.bottom > 0 && rect.top < bottom;
+  if(preferred && visible(preferred.getBoundingClientRect())) return preferred;
+  let row = null, distance = Infinity;
+  for(const el of document.querySelectorAll("#records .loop:not([hidden])")){
+    const rect = el.getBoundingClientRect();
+    if(!visible(rect)) continue;
+    const gap = Math.max(0, rect.top-middle, middle-rect.bottom);
+    if(gap < distance){ row=el; distance=gap; }
+    if(gap === 0) break;
+  }
+  return row;
+}
+let jamScrollFrame;
+function keepLoopInView(update, preferred, filtering){
+  const row = visibleJamRow(preferred);
+  const top = row?.getBoundingClientRect().top;
+  const root = document.documentElement;
+  // Coordinate the explicit correction with the browser's automatic scroll anchoring.
+  root.classList.add("preserve-jam-scroll");
+  try{ update(); }
+  finally{
+    cancelAnimationFrame(jamScrollFrame);
+    jamScrollFrame=requestAnimationFrame(()=>{
+      jamScrollFrame=requestAnimationFrame(()=>root.classList.remove("preserve-jam-scroll"));
+    });
+  }
+  fitJamBar();
+  if(row && row.getBoundingClientRect().height){
+    const page = document.scrollingElement;
+    let delta = row.getBoundingClientRect().top - top;
+    if(filtering){
+      // Near either end of the shortened list, leave enough space to keep the row in place.
+      const target = page.scrollTop + delta;
+      const head = Math.ceil(-target);
+      const tail = Math.ceil(target + page.clientHeight - page.scrollHeight);
+      if(head > 0){
+        const room = parseFloat(root.style.getPropertyValue("--jam-scroll-head")) || 0;
+        root.style.setProperty("--jam-scroll-head", (room+head)+"px");
+        delta = row.getBoundingClientRect().top - top;
+      }else if(tail > 0){
+        const room = parseFloat(root.style.getPropertyValue("--jam-scroll-room")) || 0;
+        root.style.setProperty("--jam-scroll-room", (room+tail)+"px");
+      }
+    }
+    if(delta) window.scrollBy({top:delta,behavior:"instant"});
+  }
+}
+function stopAllLoops(remember=true, preferredRow=null){
+  const filtered = remember && jamReference() && $("#hideIncompatible").checked;
+  if(colorStart) cancelColorStart();
+  const reset = ()=>{
+    if(!remember) jamUndo=null;
+    else if(jamAnchor && !restoringJam){
+      const playing=Object.values(voices).sort((a,b)=>a.order-b.order)
+        .map(({l,el,bpm,rate,volume})=>({l,el,bpm,rate,volume}));
+      jamUndo={anchor:jamAnchor,colorJam,tempoOverride:jamTempoOverride,picks:new Map(jamPicks),playing};
+    }
+    stopJamVoices();
+    updateJam();
+  };
+  if(filtered) keepLoopInView(reset, preferredRow, false);
+  else reset();
+  trimBuffers();
+}
+async function undoJamStop(){
+  const saved=jamUndo;
+  jamUndo=null;
+  restoringJam=true;
+  const c=audio(), resumed=c.state==="suspended" ? c.resume() : Promise.resolve();
+  const loads=saved.playing.filter(({l,el})=>el.isConnected && rendered[uid(l)]).map(v=>{
+    const id=uid(v.l), token={};
+    pendingStarts.set(id,token);
+    v.el.setAttribute("aria-busy","true");
+    return {v,id,token,buf:getBuf(v.l)};
+  });
+  jamAnchor={...saved.anchor,t0:c.currentTime+.03};
+  jamTempoOverride=saved.tempoOverride ? jamAnchor : null;
+  colorJam=saved.colorJam ? {...saved.colorJam,anchor:jamAnchor} : null;
+  for(const [id,item] of saved.picks) jamPicks.set(id,item);
+  updateJam();
+  try{
+    const [results]=await Promise.all([Promise.allSettled(loads.map(x=>x.buf)),resumed]);
+    if(!jamAnchor) return;                  // Space can cancel a restore during decoding
+    jamAnchor.t0=c.currentTime+.03;
+    results.forEach((result,i)=>{
+      const {v,id,token}=loads[i];
+      if(pendingStarts.get(id)!==token || !v.el.isConnected || !rendered[id]) return;
+      if(result.status==="fulfilled") startVoice(v.l,v.el,result.value,{...v,t0:jamAnchor.t0});
+      else toast(t("openFail"));
+    });
+    updateJam(); tick();
+  }catch(e){ toast(t("openFail")); }
+  finally{
+    restoringJam=false;
+    for(const {id,token,v} of loads) if(pendingStarts.get(id)===token){
+      pendingStarts.delete(id);
+      v.el.removeAttribute("aria-busy");
+    }
+    trimBuffers();
+  }
+}
 $("#jamZip").onclick = async ()=>{
-  const v = Object.values(voices).sort((a, b)=>a.t0 - b.t0);       // the master (first started) goes first
-  if(!v.length) return;
-  const btn = $("#jamZip"); btn.disabled = true;
+  const items=jamItems();
+  if(!items.length || exportingJam) return;
+  const reference=jamTempoOverride || jamAnchor || colorJam?.anchor;
+  const anchor=reference ? {dig:reference.l.dig,name:reference.l.name,bpm:reference.bpm} : undefined;
+  exportingJam=true; updateJam();
   try{
     const r = await fetch("/api/jam_zip",{method:"POST",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({items: v.map(x=>({dig:x.l.dig, name:x.l.name, rate:x.rate, volume:x.volume}))})});
+      body:JSON.stringify({items,anchor})});
     if(!r.ok){ const e = await r.json().catch(()=>({})); toast(e.error||t("zipFail")); return; }
     const blob = await r.blob();
     const name = (/filename="([^"]+)"/.exec(r.headers.get("Content-Disposition")||"")||[])[1] || "jam.zip";
@@ -1267,10 +2035,44 @@ $("#jamZip").onclick = async ()=>{
     const got = +(r.headers.get("X-Loops")||0);
     toast(t("zipDone",{n:got, w:pl(got,"loops"), name}));
   }catch(e){ toast(t("zipFail")); }
-  finally{ btn.disabled = !Object.keys(voices).length; }
+  finally{ exportingJam=false; updateJam(); }
 };
-document.addEventListener("keydown", e=>{ if(e.code==="Space" && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)){ e.preventDefault(); stopAllLoops();} });
-const mixerSlots=Array.from({length:MAX_VOICES},()=>{
+document.addEventListener("keydown", e=>{
+  if($("#videoDialog").open) return;
+  const focused=document.activeElement;
+  if((/INPUT|SELECT|TEXTAREA/.test(focused.tagName) && !focused.classList?.contains("jam-pick"))
+      || focused.isContentEditable) return;
+  if(e.code==="Space"){ e.preventDefault(); stopAllLoops(); }
+  else if(e.ctrlKey && !e.shiftKey && !e.altKey && e.code==="KeyZ" && jamUndo){
+    e.preventDefault(); undoJamStop();
+  }
+});
+$("#jamStop").onclick = ()=>stopAllLoops();
+const colorSlots=LOOP_COLORS.map((color,i)=>{
+  const slot=document.createElement("button");
+  slot.type="button"; slot.className="jam-color";
+  slot.style.setProperty("--mix-color",color);
+  slot.onclick=()=>playColorJam(i);
+  $("#jamColors").append(slot);
+  return slot;
+});
+function colorGroups(){
+  const groups=LOOP_COLORS.map(()=>[]);
+  for(const [id,p] of loopPreferences)
+    if(rendered[id] && groups[p.color]) groups[p.color].push(id);
+  return groups;
+}
+function renderColorJams(){
+  colorGroups().forEach((ids,i)=>{
+    const slot=colorSlots[i], n=ids.length, color=t("jamColors")[i];
+    slot.disabled=!n;
+    slot.title=t("colorJam",{color,n,w:pl(n,"loops")});
+    slot.setAttribute("aria-label",slot.title);
+    slot.setAttribute("aria-pressed",colorJam?.color===i);
+    slot.setAttribute("aria-busy",colorStart?.color===i);
+  });
+}
+function createMixerSlot(){
   const slot=document.createElement("div"); slot.className="jam-slot";
   $("#jamSlots").append(slot);
   slot.onpointerdown=e=>{
@@ -1303,7 +2105,8 @@ const mixerSlots=Array.from({length:MAX_VOICES},()=>{
     if(e.key==="Enter"){ e.preventDefault(); slot.oncontextmenu(e); }
   };
   return slot;
-});
+}
+const mixerSlots=Array.from({length:MAX_VOICES},createMixerSlot);
 function paintSlot(slot,v){
   const percent=Math.round(v.volume*100);
   slot.style.setProperty("--level",v.volume);
@@ -1315,9 +2118,16 @@ function paintSlot(slot,v){
 function setLoopVolume(id,value,slot){
   const v=voices[id]; if(!v) return;
   v.volume=Math.max(0,Math.min(1,value)); smoothGain(v.loopGain,v.volume); paintSlot(slot,v);
+  const p=loopPreferences.get(id);
+  if(p) p.volume=v.volume;
+  else loopPreferences.set(id,{volume:v.volume});
+  clearTimeout(volumeSaveTimer);
+  volumeSaveTimer=setTimeout(saveLoopPreferences,180);
 }
 function renderMixer(){
   const active=Object.values(voices).sort((a,b)=>a.order-b.order);
+  const size=Math.max(MAX_VOICES,active.length);
+  while(mixerSlots.length<size) mixerSlots.push(createMixerSlot());
   $("#jamSlots").setAttribute("aria-label",t("mixerLabel"));
   mixerSlots.forEach((slot,i)=>{
     const v=active[i], id=v?uid(v.l):"";
@@ -1340,23 +2150,36 @@ function renderMixer(){
     }
     if(v) paintSlot(slot,v);
   });
+  for(const slot of mixerSlots.splice(size)) slot.remove();
 }
 // Keep the last record and toast clear of the bar even when controls wrap.
-new ResizeObserver(entries=>{
-  const height=entries[0].target.getBoundingClientRect().height;
+function fitJamBar(){
+  const height=$("#jam").getBoundingClientRect().height;
   document.documentElement.style.setProperty("--jam-height",height+"px");
-  $("#records").closest(".crate").style.paddingBottom=(height+32)+"px";
   $("#toast").style.bottom=(height+16)+"px";
-}).observe($("#jam"));
+}
+new ResizeObserver(fitJamBar).observe($("#jam"));
 function updateJam(){
-  const m = master(), n = Object.keys(voices).length;
+  const m = jamReference(), n = Object.keys(voices).length;
   $("#jamTempo").innerHTML = m ? `${m.bpm} BPM · ${esc(m.l.key)} <small>${esc(t("playingN",{n}))}</small>` : `— <small>${esc(t("nothingPlaying"))}</small>`;
   highlight(null);                       // the outline follows the master loop while something plays
-  $("#jamZip").disabled = !n;
+  for(const pick of document.querySelectorAll(".jam-pick")){
+    pick.hidden = !jamAnchor;
+    pick.checked = jamPicks.has(pick.closest(".loop").dataset.uid);
+  }
+  const zip = $("#jamZip");
+  zip.disabled = exportingJam || (!n && !jamPicks.size);
+  zip.title = t(jamAnchor ? "jamZipSelectedTitle" : "jamZipTitle");
+  updateJamStop();
   renderMixer();
+  renderColorJams();
 }
 $("#syncRate").addEventListener("change", ()=>highlight(null));
-$("#hideIncompatible").addEventListener("change", ()=>highlight(null));
+$("#hideIncompatible").addEventListener("change", ()=>{
+  const filtering = $("#hideIncompatible").checked;
+  if(!filtering && jamReference()) keepLoopInView(()=>highlight(null), null, false);
+  else highlight(null);
+});
 let raf=null;
 function tick(){
   if(raf) return;
@@ -1394,6 +2217,7 @@ applyLang();
   fill(Object.assign({}, s.defaults, s.last||{}));
   $("#out_dir").value = s.out_dir;
   setDebug(s.debug, false);
+  setJamPatterns(s.jam_patterns);
   applyLang();
   loadHistory();
   healthInfo = await api("/api/health"); renderDiag();
@@ -1401,8 +2225,7 @@ applyLang();
   ses.hidden.forEach(h=>hidden.add(h));
   for(const d of ses.digs) renderDig(d.name, d.tracks, d.running);
   updateCount();
-  const st = await api("/api/state");
-  if(st.status==="running"){ logSince = 0; startPolling(); }
+  startPolling();
 })();
 </script>
 </body>

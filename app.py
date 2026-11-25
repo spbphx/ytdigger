@@ -17,6 +17,7 @@ import socket
 import subprocess
 import sys
 import threading
+import tempfile
 import re
 import time
 import traceback
@@ -24,20 +25,21 @@ import uuid
 import urllib.parse
 import urllib.request
 import webbrowser
+from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(APP_DIR))
 
-from digger import core, dsp, i18n, oneshots  # noqa: E402
+from digger import core, dsp, i18n, oneshots, video  # noqa: E402
 from digger.i18n import T  # noqa: E402
 
 SETTINGS_PATH = APP_DIR / "settings.json"
 FAV_DIR = "Favorites"          # copies of favourite loops on disk
-FEEDBACK_DIR = "Feedback"      # Debugging mode: loops marked "wrong match" with the analyzer's readings
+FEEDBACK_DIR = "Feedback"      # Expert Mode: loops marked "wrong match" with the analyzer's readings
 FAV_KEY = "★favorites"         # the Favorites "crate" on screen: collected from all crates
-VERSION = "1.5.3"
+VERSION = "1.6"
 
 
 def default_out_dir() -> Path:
@@ -74,12 +76,16 @@ def save_settings(s: dict):
 
 
 SETTINGS = load_settings()
+VIDEO_PROGRESS: dict[str, video.DownloadProgress] = {}
+VIDEO_PROGRESS_LOCK = threading.Lock()
 i18n.set_lang(SETTINGS.get("lang") or "ru")
 STATE = core.JobState()
 WORKER: threading.Thread | None = None
 JOB_LOCK = threading.Lock()
 ACTIVE_JOBS: list[tuple[threading.Thread, core.JobState]] = []
 MAX_ACTIVE_JOBS = 2  # a replacement may start while one stopped job releases its actual resources
+PENDING_JOBS = deque()
+QUEUE_RETRY: threading.Timer | None = None
 # what is on screen: crates of this working session (while the program runs) and hidden loops
 SESSION = {"digs": [], "hidden": set()}
 SESSION_LOCK = threading.Lock()
@@ -215,7 +221,7 @@ def set_favorite(dig: str, name: str, on: bool) -> bool | None:
 
 
 def set_wrong(dig: str, name: str, on: bool) -> bool | None:
-    """Debugging mode, the 👎 "wrong match" button. On: copy the loop's WAV into Feedback/ and append
+    """Expert Mode, the 👎 "wrong match" button. On: copy the loop's WAV into Feedback/ and append
     one JSON line to Feedback/feedback.jsonl with everything the analyzer knew about the loop (type,
     grade, purity, detector metrics, position in the source, settings). Off: remove both again.
     The folder can simply be zipped and sent to whoever tunes the detectors. None — loop not found."""
@@ -300,9 +306,59 @@ def run_worker(job, st: core.JobState):
             st.status = "stopped" if st.stop else "error"
             st.current = ""
     finally:
+        if st.tracks:
+            session_add(st.dig_name)
         with st.lock:
             st.busy = False
         st.cleanup_temporary()
+        with JOB_LOCK:
+            if not st.background:
+                ACTIVE_JOBS[:] = [(th, old) for th, old in ACTIVE_JOBS if old is not st]
+            advance_queue()
+
+
+def job_view():
+    """Describe the active and waiting jobs while holding JOB_LOCK."""
+    return {"active": STATE.job_info if STATE.status == "running" else None,
+            "queue": [st.job_info for st, _ in PENDING_JOBS]}
+
+
+def can_start_job():
+    ACTIVE_JOBS[:] = [(th, st) for th, st in ACTIVE_JOBS if th.is_alive() or st.background]
+    return not (WORKER and WORKER.is_alive() and STATE.busy and not STATE.stop
+                or len(ACTIVE_JOBS) >= MAX_ACTIVE_JOBS)
+
+
+def start_job(job, st):
+    global WORKER, STATE
+    st.status, st.busy = "running", True
+    worker = threading.Thread(target=run_worker, args=(job, st), daemon=True)
+    worker.start()
+    STATE, WORKER = st, worker
+    ACTIVE_JOBS.append((worker, st))
+
+
+def retry_queue():
+    global QUEUE_RETRY
+    with JOB_LOCK:
+        QUEUE_RETRY = None
+        advance_queue()
+
+
+def advance_queue():
+    """Promote the oldest waiting job. Call with JOB_LOCK held."""
+    global QUEUE_RETRY
+    if not PENDING_JOBS:
+        return
+    if can_start_job():
+        st, job = PENDING_JOBS[0]
+        start_job(job, st)
+        PENDING_JOBS.popleft()
+    elif not (STATE.busy and not STATE.stop) and QUEUE_RETRY is None:
+        # Stopped jobs can still own actual network or analysis resources.
+        QUEUE_RETRY = threading.Timer(0.2, retry_queue)
+        QUEUE_RETRY.daemon = True
+        QUEUE_RETRY.start()
 
 
 def read_dig(dig: str) -> dict:
@@ -319,8 +375,10 @@ def get_loop(dig: str, name: str, cache=None) -> dict | None:
     """The loop entry `name` in a crate (or None)."""
     if cache is not None:
         if dig not in cache:
-            cache[dig] = {l["name"]: l for t in read_dig(dig).get("tracks", []) for l in t.get("loops", [])}
-        return cache[dig].get(name)
+            meta = read_dig(dig)
+            cache[dig] = dict(params=meta.get("params") or {},
+                              loops={l["name"]: l for t in meta.get("tracks", []) for l in t.get("loops", [])})
+        return cache[dig]["loops"].get(name)
     for t in read_dig(dig).get("tracks", []):
         for l in t["loops"]:
             if l["name"] == name:
@@ -375,25 +433,26 @@ def build_ms_zip(items: list[dict]) -> tuple[Path, int, int]:
 
 
 NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+JAM_FILTER_LETTER = {"breaks": "D", "melodic": "V"}
 
 
-def jam_name(l: dict, rate: float, bpm: int) -> str:
-    """Name of a loop after it is pitched by `rate` to `bpm`: the key and BPM at the start of the name
-    change, the rest stays. The key moves by the pitch shift (plus the record's own tuning), rounded
-    to the nearest semitone: Amaj80PTitle1 sped up to 95 BPM -> Cmaj95PTitle1."""
-    m = re.match(r"([A-G]#?)(maj|min)$", l.get("key", ""))
+def jam_name(l: dict, rate: float | None, letter: str = "") -> str:
+    """Add the search filter letter after the BPM and adjust the prefix for rendered audio."""
     head = f"{l.get('key')}{l.get('bpm')}"
-    if not m or not l["name"].startswith(head):
+    if not l["name"].startswith(head):
         return l["name"]
-    import math
-    semis = round((1200 * math.log2(rate) + (l.get("tuning_cents") or 0)) / 100)
-    key = NOTE_NAMES[(NOTE_NAMES.index(m.group(1)) + semis) % 12] + m.group(2)
-    return f"{key}{bpm}{l['name'][len(head):]}"
+    tail = l["name"][len(head):]
+    m = re.fullmatch(r"([A-G]#?)(maj|min)", l.get("key") or "")
+    if rate is not None and m:
+        semis = round((1200 * math.log2(rate) + (l.get("tuning_cents") or 0)) / 100)
+        key = NOTE_NAMES[(NOTE_NAMES.index(m.group(1)) + semis) % 12] + m.group(2)
+        head = f"{key}{round(l['bpm'] * rate)}"
+    return f"{head}{letter}{tail}"
 
 
-def build_jam_zip(items: list[dict]) -> tuple[Path, int, str]:
-    """"Download jam": the loops playing right now, each pitched exactly as the jam plays it (speed =
-    master BPM / loop BPM), renamed to its new key and BPM. items: [{dig, name, rate}], master first.
+def build_jam_zip(items: list[dict], anchor: dict | None = None) -> tuple[Path | None, int, str]:
+    """Export the playing and marked loops at the supplied rates and volumes.
+    The first loop of an Expert Mode jam can still name the archive after it has stopped.
     -> (path of the zip, number of loops, zip name "<master key><BPM>-<date>-<time>.zip")"""
     import zipfile
     cache = {}
@@ -401,14 +460,17 @@ def build_jam_zip(items: list[dict]) -> tuple[Path, int, str]:
     loops = [(l, it) for l, it in loops if l]
     if not loops:
         return None, 0, ""
-    master = loops[0][0]
-    mbpm = int(master["bpm"])
+    reference = get_loop(str(anchor.get("dig", "")), str(anchor.get("name", "")), cache) if isinstance(anchor, dict) else None
+    master = reference or loops[0][0]
+    mbpm = core._int(anchor.get("bpm"), 60, 120, int(master["bpm"])) if reference else int(master["bpm"])
     tmp = out_root() / ".tmp"
     tmp.mkdir(parents=True, exist_ok=True)
     zpath = tmp / f"jam_{uuid.uuid4().hex[:8]}.zip"
     used, added = set(), 0
     with zipfile.ZipFile(zpath, "w", zipfile.ZIP_STORED) as z:
         for l, it in loops:
+            params = cache[str(it["dig"])]["params"]
+            letter = "" if params.get("only") or l.get("kind") else JAM_FILTER_LETTER.get(params.get("prefer"), "")
             files = l.get("files") or {}
             src = next((safe_path(f"{it['dig']}/{files[k]}") for k in ("stereo", "mono") if files.get(k)), None)
             if not (src and src.exists()):
@@ -421,15 +483,15 @@ def build_jam_zip(items: list[dict]) -> tuple[Path, int, str]:
             volume = min(1.0, max(0.0, volume)) if math.isfinite(volume) else 1.0
             wav = None
             if abs(rate - 1.0) < 1e-6 and volume == 1.0:
-                source, name = src, l["name"]
+                source = src
             else:
                 x = dsp.read_wav(src)
-                bpm = int(round(l["bpm"] * rate))
                 out = dsp.pitch_loop(x, rate, int(round(len(x) / rate))) if abs(rate - 1.0) >= 1e-6 else x
                 out *= volume
                 wav = tmp / f"jam_{uuid.uuid4().hex[:8]}.wav"
                 dsp.write_wav(wav, out, bits=24 if src.parent.name == core.STEREO_DIR else 16)
-                source, name = wav, jam_name(l, rate, bpm)
+                source = wav
+            name = jam_name(l, rate if wav is not None else None, letter)
             arc, k = f"{name}.wav", 2
             while arc in used:
                 arc, k = f"{name}_{k}.wav", k + 1
@@ -499,6 +561,66 @@ def update_loop_meta(dig: str, name: str, **changes):
                             l.update(changes)
 
 
+def delete_loop(dig: str, name: str) -> dict:
+    """Delete a loop's saved formats, chops and copies, then remove its metadata."""
+    root = out_root().resolve()
+    directory = safe_path(dig)
+    if not dig or Path(dig).name != dig or not directory or directory.parent != root or dig.startswith("."):
+        raise ValueError("deleteLoopInvalid")
+    with core.META_LOCK:
+        meta = read_dig(dig)
+        loop = next((l for t in meta.get("tracks", []) for l in t.get("loops", []) if l["name"] == name), None)
+        if not loop:
+            return dict(ok=True, deleted_crate=not directory.exists())
+        paths = []
+        for rel in (loop.get("files") or {}).values():
+            path = safe_path(f"{dig}/{rel}")
+            if not path or directory not in path.parents:
+                raise ValueError("deleteLoopInvalid")
+            paths.append(path)
+        chop = (directory / core.CHOPS_DIR / name).resolve()
+        if directory not in chop.parents:
+            raise ValueError("deleteLoopInvalid")
+        if loop.get("fav") or loop.get("fav_files"):
+            set_favorite(dig, name, False)
+        if loop.get("wrong"):
+            set_wrong(dig, name, False)
+        for path in paths:
+            path.unlink(missing_ok=True)
+        if chop.exists():
+            shutil.rmtree(chop)
+        for track in meta["tracks"]:
+            track["loops"][:] = [l for l in track["loops"] if l["name"] != name]
+        meta["tracks"][:] = [t for t in meta["tracks"] if t["loops"]]
+        last = not meta["tracks"]
+        if last:
+            # The resolved path is a direct crate child of the output directory.
+            shutil.rmtree(directory)
+            core.DELETED_CRATES.add(directory)
+        else:
+            core.DELETED_LOOPS.setdefault(directory, set()).add(name)
+            core.write_meta(directory, meta)
+        states = set([STATE, *(st for _, st in ACTIVE_JOBS)])
+        stopped = []
+        for st in states:
+            with st.lock:
+                if st.dig_name != dig:
+                    continue
+                for track in st.tracks:
+                    track["loops"][:] = [l for l in track["loops"] if l["name"] != name]
+                st.tracks[:] = [t for t in st.tracks if t["loops"]]
+                if last:
+                    stopped.append(st)
+        with SESSION_LOCK:
+            SESSION["hidden"].discard(f"{dig}/{name}")
+            if last:
+                SESSION["digs"][:] = [d for d in SESSION["digs"] if d != dig]
+                SESSION["hidden"] = {h for h in SESSION["hidden"] if not h.startswith(dig + "/")}
+    for st in stopped:
+        st.request_stop()
+    return dict(ok=True, deleted_crate=last)
+
+
 class Handler(BaseHTTPRequestHandler):
     """HTTP handler: the page, the JSON API and loop files."""
     server_version = "YTDigger"
@@ -545,27 +667,21 @@ class Handler(BaseHTTPRequestHandler):
             if cleanup:
                 path.unlink(missing_ok=True)
 
-    def _start(self, job):
-        """Start a job in the background: a dig, own files or a re-run — one at a time."""
-        global WORKER, STATE
+    def _start(self, job, *, kind=None, label="", form=None, enqueue=False):
+        """Start immediately or queue a search/re-run behind earlier requests."""
         with JOB_LOCK:
-            ACTIVE_JOBS[:] = [(th, old) for th, old in ACTIVE_JOBS if th.is_alive() or old.background]
-            if ((WORKER and WORKER.is_alive() and not STATE.stop)
-                    or len(ACTIVE_JOBS) >= MAX_ACTIVE_JOBS):
+            queued = bool(PENDING_JOBS) or not can_start_job()
+            if queued and not enqueue:
                 return self._json({"error": T("wait until the dig is finished")}, 409)
             st = core.JobState()
-            st.status, st.busy = "running", True
-            worker = threading.Thread(target=run_worker, args=(job, st), daemon=True)
-            previous = STATE, WORKER
-            STATE, WORKER = st, worker
-            ACTIVE_JOBS.append((worker, st))
-            try:
-                worker.start()
-            except BaseException:
-                ACTIVE_JOBS.remove((worker, st))
-                STATE, WORKER = previous
-                raise
-        return self._json({"ok": True})
+            st.job_info = {"id": st.job_id, "kind": kind, "label": label, "form": form}
+            if queued:
+                PENDING_JOBS.append((st, job))
+                advance_queue()
+            else:
+                start_job(job, st)
+            result = {"ok": True, "queued": st is not STATE, **job_view()}
+        return self._json(result)
 
     def _upload(self):
         """Receive an audio file dragged into the window; it is stored under .tmp/uploads."""
@@ -601,7 +717,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"app": "ytdigger"})
             if u.path == "/api/state":
                 since = int((q.get("since") or ["0"])[0])
-                snap = STATE.snapshot(since)
+                with JOB_LOCK:
+                    snap = STATE.snapshot(since)
+                    snap.update(job_view())
                 session_add(snap.get("dig"))
                 return self._json(snap)
             if u.path == "/api/session":
@@ -624,7 +742,13 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == "/api/settings":
                 return self._json({"out_dir": str(out_root()), "last": SETTINGS.get("last", {}),
                                    "defaults": core.DEFAULTS, "lang": SETTINGS.get("lang"),
-                                   "debug": bool(SETTINGS.get("debug"))})
+                                   "debug": bool(SETTINGS.get("debug")),
+                                   "jam_patterns": bool(SETTINGS.get("jam_patterns"))})
+            if u.path == "/api/video_progress":
+                with VIDEO_PROGRESS_LOCK:
+                    progress = VIDEO_PROGRESS.get((q.get("id") or [""])[0])
+                    snapshot = progress.snapshot() if progress else {}
+                return self._json(snapshot)
             if u.path == "/api/digs":
                 favs = sum(len(t["loops"]) for t in favorites())
                 return self._json({"digs": list_digs(), "favs": favs, "fav_key": FAV_KEY})
@@ -655,13 +779,52 @@ class Handler(BaseHTTPRequestHandler):
             return self._upload()
         b = self._body()
         try:
+            if u.path in ("/api/video_info", "/api/video_download"):
+                params = core.normalize_params(b.get("params") or {})
+                try:
+                    with tempfile.TemporaryDirectory(prefix="ytdigger-video-") as temporary:
+                        directory = Path(temporary)
+                        if u.path == "/api/video_info":
+                            return self._json(video.metadata(str(b.get("url") or ""), params, directory))
+                        job_id = b.get("id")
+                        progress = video.DownloadProgress(directory)
+                        if job_id is not None:
+                            if not isinstance(job_id, str) or not re.fullmatch(r"[a-f0-9]{32}", job_id):
+                                return self._json({"error": "videoDownloadFailed"}, 400)
+                            with VIDEO_PROGRESS_LOCK:
+                                duplicate = job_id in VIDEO_PROGRESS
+                                if not duplicate:
+                                    VIDEO_PROGRESS[job_id] = progress
+                            if duplicate:
+                                return self._json({"error": "videoDownloadFailed"}, 409)
+                        try:
+                            path, name = video.download(str(b.get("url") or ""), params, directory,
+                                                        b.get("format"), b.get("start"), b.get("end"),
+                                                        quality=b.get("quality"), progress=progress)
+                        finally:
+                            if job_id is not None:
+                                with VIDEO_PROGRESS_LOCK:
+                                    VIDEO_PROGRESS.pop(job_id, None)
+                        disposition = f'attachment; filename="video{path.suffix}"; filename*=UTF-8\'\'{urllib.parse.quote(name)}'
+                        return self._file(path, "audio/mpeg" if path.suffix == ".mp3" else "video/mp4",
+                                          {"Content-Disposition": disposition})
+                except (ValueError, TypeError) as e:
+                    return self._json({"error": str(e)}, 400)
+            if u.path == "/api/delete_loop":
+                try:
+                    return self._json(delete_loop(str(b.get("dig") or ""), str(b.get("name") or "")))
+                except ValueError as e:
+                    return self._json({"error": str(e)}, 400)
             if u.path == "/api/dig":
                 params = core.normalize_params(b)
                 SETTINGS["last"] = params
                 save_settings(SETTINGS)
-                return self._start(lambda st: core.run_dig(params, out_root(), st))
+                root = out_root()
+                return self._start(lambda st: core.run_dig(params, root, st),
+                                   kind="dig", label=params["tags"].strip(), form=b, enqueue=True)
             if u.path == "/api/dig_local":
-                up = out_root() / ".tmp" / "uploads"
+                root = out_root()
+                up = root / ".tmp" / "uploads"
                 files = []
                 for f in b.get("files") or []:
                     tok = re.sub(r"[^a-f0-9]", "", str(f.get("token", "")))
@@ -671,7 +834,8 @@ class Handler(BaseHTTPRequestHandler):
                 if not files:
                     return self._json({"error": T("the files did not upload")}, 400)
                 params = core.normalize_params(b.get("params") or {})
-                return self._start(lambda st: core.run_local(files, params, out_root(), st))
+                return self._start(lambda st: core.run_local(files, params, root, st),
+                                   kind="local", form=b.get("params"))
             if u.path == "/api/rerun":               # a record was dragged from the list into the left column
                 dig, tid = str(b.get("dig", "")), str(b.get("id", ""))
                 d = safe_path(dig) if dig else None
@@ -682,18 +846,37 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json({"error": T("the source file was not kept — drag it into the "
                                                   "window again")}, 400)
                 params = core.normalize_params(b.get("params") or {})
-                return self._start(lambda st: core.run_rerun(d, track, params, out_root(), st))
+                root = out_root()
+                return self._start(lambda st: core.run_rerun(d, track, params, root, st),
+                                   kind="rerun", label=track.get("title") or tid, enqueue=True)
             if u.path == "/api/stop":
+                target = b.get("id")
                 with JOB_LOCK:
-                    stopped_state = STATE
-                stopped_state.request_stop()         # killing old processes must not hold the admission lock
-                return self._json({"ok": True})
+                    stopped_state = STATE if not target or target == STATE.job_id else None
+                    if target and stopped_state is None:
+                        for entry in PENDING_JOBS:
+                            if entry[0].job_id == target:
+                                PENDING_JOBS.remove(entry)
+                                break
+                if stopped_state:
+                    stopped_state.request_stop()     # stop hooks may wait for process shutdown
+                with JOB_LOCK:
+                    advance_queue()
+                    result = {"ok": True, **job_view()}
+                return self._json(result)
             if u.path == "/api/settings":
                 if isinstance(b.get("source"), str) and b["source"] in core.SOURCES:
                     SETTINGS.setdefault("last", {})["source"] = b["source"]
                     save_settings(SETTINGS)
-                if "debug" in b:                       # "Debugging" checkbox in More settings
-                    SETTINGS["debug"] = bool(b["debug"])
+                preference_flags = {"debug", "jam_patterns"}.intersection(b)
+                if preference_flags:
+                    SETTINGS.update({key: bool(b[key]) for key in preference_flags})
+                    save_settings(SETTINGS)
+                options_to_save = {"parallel_downloads", "download_workers", "secure_dns"}.intersection(b)
+                if options_to_save:
+                    last = SETTINGS.setdefault("last", {})
+                    options = core.normalize_params(b)
+                    last.update({key: options[key] for key in options_to_save})
                     save_settings(SETTINGS)
                 if b.get("lang") in i18n.LANGS:        # flag in the header: language of server messages and files
                     i18n.set_lang(b["lang"])
@@ -719,6 +902,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"ok": True})
             if u.path == "/api/session":
                 act, key = b.get("action"), f"{b.get('dig', '')}/{b.get('name', '')}"
+                if act == "add_all":
+                    crates = [{"name": name, "tracks": meta.get("tracks", [])} for name, meta in all_digs()]
+                    with SESSION_LOCK:
+                        shown = set(SESSION["digs"])
+                        SESSION["digs"].extend(d["name"] for d in crates if d["name"] not in shown)
+                    return self._json({"digs": crates})
                 with SESSION_LOCK:
                     if act == "add":
                         if b.get("dig") and b["dig"] not in SESSION["digs"]:
@@ -735,7 +924,7 @@ class Handler(BaseHTTPRequestHandler):
                         SESSION["hidden"].clear()
                 return self._json({"ok": True})
             if u.path == "/api/jam_zip":           # "Download jam": playing loops, pitched like in the jam
-                zpath, added, zname = build_jam_zip(b.get("items") or [])
+                zpath, added, zname = build_jam_zip(b.get("items") or [], b.get("anchor"))
                 if not added:
                     if zpath:
                         zpath.unlink(missing_ok=True)
@@ -778,7 +967,7 @@ class Handler(BaseHTTPRequestHandler):
                                f"filename*=UTF-8''{urllib.parse.quote(zname, safe='')}")
                 return self._file(zpath, "application/zip", {
                     "Content-Disposition": disposition, "X-Loops": str(added)}, cleanup=True)
-            if u.path == "/api/wrong":              # Debugging mode: 👎 wrong match — set or remove
+            if u.path == "/api/wrong":              # Expert Mode: 👎 wrong match — set or remove
                 wrong = set_wrong(str(b.get("dig", "")), str(b.get("name", "")), bool(b.get("on", True)))
                 if wrong is None:
                     return self._json({"error": T("the loop's files were not found on disk")}, 404)

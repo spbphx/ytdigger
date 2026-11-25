@@ -399,6 +399,15 @@ S: dict[str, tuple[str, str]] = {
     "YouTube has temporarily limited requests (429). Wait 10–30 minutes.": (
         "YouTube временно ограничил запросы (429). Подождите 10–30 минут.",
         "YouTube ha limitado las solicitudes temporalmente (429). Espera 10–30 minutos."),
+    "🌐 Secure DNS for YouTube is on (Google DoH).": (
+        "🌐 Включён защищённый DNS для YouTube (Google DoH).",
+        "🌐 DNS seguro para YouTube activado (Google DoH)."),
+    "DNS could not resolve a YouTube host. With Zapret, enable Secure DNS for YouTube in More settings. {error}": (
+        "DNS не смог найти адрес YouTube. При использовании Zapret включите «Защищённый DNS для YouTube» в «Ещё настройки». {error}",
+        "DNS no pudo resolver un dominio de YouTube. Si usas Zapret, activa DNS seguro para YouTube en Más ajustes. {error}"),
+    "Secure DNS for YouTube failed. Check access to dns.google and try again. {error}": (
+        "Защищённый DNS для YouTube не сработал. Проверьте доступ к dns.google и повторите поиск. {error}",
+        "Falló el DNS seguro para YouTube. Comprueba el acceso a dns.google e inténtalo de nuevo. {error}"),
     "The track is unavailable in your region or removed — taking the next one.": (
         "Трек недоступен в вашем регионе или удалён — беру следующий.",
         "La pista no está disponible en tu región o fue eliminada: paso a la siguiente."),

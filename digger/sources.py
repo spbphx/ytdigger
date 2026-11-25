@@ -2,8 +2,8 @@
 Searching YouTube Music, YouTube or YouTube Shorts and downloading their audio.
 ytmusicapi -> search (with fallbacks through yt-dlp), yt-dlp -> download.
 
-All network requests go strictly one at a time with random pauses between them (PAUSE), so the
-traffic looks like a person listening, not a bot. "Stop" interrupts any request at once (Stopped).
+Requests are paced, and parallel downloads share a start interval. "Stop" interrupts waiting
+for any request at once (Stopped).
 """
 from __future__ import annotations
 
@@ -15,10 +15,36 @@ import sys
 import threading
 import time
 import urllib.parse
+from copy import copy
+from io import StringIO
 from pathlib import Path
 
 from .dsp import ffmpeg_exe
 from .i18n import T
+from .youtube_dns import YouTubeDNS, use_youtube_dns
+
+
+def video_candidate(value: str) -> dict | None:
+    """Recognize a single YouTube video URL, including Shorts and shared links."""
+    try:
+        url = urllib.parse.urlparse(value.strip())
+        host = (url.hostname or "").lower()
+        if url.scheme not in ("http", "https") or url.username or url.password:
+            return None
+        if host in ("youtu.be", "www.youtu.be"):
+            vid = url.path.strip("/").split("/")[0]
+        elif host in ("youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "www.youtube-nocookie.com"):
+            parts = url.path.strip("/").split("/")
+            vid = (urllib.parse.parse_qs(url.query).get("v") or [""])[0] if parts[0] == "watch" else (
+                parts[1] if len(parts) > 1 and parts[0] in ("shorts", "embed", "live", "v") else "")
+        else:
+            return None
+        if not re.fullmatch(r"[A-Za-z0-9_-]{11}", vid):
+            return None
+        source = "ytshorts" if url.path.startswith("/shorts/") else "ytmusic" if host == "music.youtube.com" else "youtube"
+        return dict(id=vid, url=f"https://www.youtube.com/watch?v={vid}", source=source)
+    except (TypeError, ValueError):
+        return None
 
 # "The crate": genres where boom bap samples are usually dug (used when no tags are given)
 CRATE = [
@@ -60,6 +86,8 @@ ONLY_HINTS = {          # words added to the query for "Only ..." (with several 
 }
 PAUSE = (0.4, 1.2)       # random pause between requests to YouTube, seconds
 _NETWORK_SLOTS = threading.Semaphore(2)  # at most one abandoned request plus its replacement
+MAX_DOWNLOADS = 8
+_DOWNLOAD_SLOTS = threading.Semaphore(MAX_DOWNLOADS)
 SOURCES = {"ytmusic": "YouTube Music", "youtube": "YouTube", "ytshorts": "YouTube Shorts"}
 RARE_HINTS = ["rare", "obscure", "private press", "deep", "unknown", "lost", "library", "promo"]
 
@@ -221,6 +249,19 @@ def is_cookie_read_error(m: str) -> bool:
                                 "keyring", "permission denied", "no such file", "unsupported browser"))
 
 
+def is_rate_limit(e: Exception) -> bool:
+    message = str(e).lower()
+    return "429" in message or "too many requests" in message
+
+
+def is_dns_error(e: Exception) -> bool:
+    message = str(e).lower()
+    return any(part in message for part in (
+        "getaddrinfo failed", "[errno 11001]", "failed to resolve", "could not resolve host",
+        "name or service not known", "temporary failure in name resolution", "nodename nor servname",
+    ))
+
+
 class Stopped(BaseException):
     """"Stop" was pressed — the network request is abandoned at once. Derived from BaseException so
     that ordinary `except Exception` blocks (ours or inside yt-dlp) don't swallow it."""
@@ -256,8 +297,13 @@ def explain_error(e: Exception) -> str:
         return str(e)
     if is_bot_error(m):
         return T("YouTube asks you to confirm you're not a bot.")
-    if "429" in m or "Too Many Requests" in m:
+    if is_rate_limit(e):
         return T("YouTube has temporarily limited requests (429). Wait 10–30 minutes.")
+    if is_dns_error(e):
+        if "Google DoH" in m:
+            return T("Secure DNS for YouTube failed. Check access to dns.google and try again. {error}", error=m[:300])
+        return T("DNS could not resolve a YouTube host. With Zapret, enable Secure DNS for YouTube in More settings. {error}",
+                 error=m[:300])
     if "Private video" in m or "unavailable" in m.lower():
         return T("The track is unavailable in your region or removed — taking the next one.")
     if "ffmpeg" in m.lower():
@@ -269,13 +315,16 @@ class Fetcher:
     """Everything that talks to YouTube: search, probing a track's metadata, downloading audio.
     One instance per dig; requests are paced (_pace) and interruptible (_run + stop)."""
     def __init__(self, tmp_dir: Path, log, cookies_browser: str | None = None, cookie_file: Path | None = None,
-                 stop=None, source: str = "ytmusic", on_start=None, on_finish=None, on_wait=None):
+                 stop=None, source: str = "ytmusic", on_start=None, on_finish=None, on_wait=None, secure_dns=False):
         import yt_dlp  # noqa: F401  (check that it is installed)
         self.source = source if isinstance(source, str) and source in SOURCES else "ytmusic"
         self.stop = stop or (lambda: False)   # has "Stop" been pressed?
         self._on_start = on_start or (lambda: None)
         self._on_finish = on_finish or (lambda: None)
         self.on_wait = on_wait
+        self._dns = YouTubeDNS() if secure_dns else None
+        if self._dns:
+            log(T("🌐 Secure DNS for YouTube is on (Google DoH)."))
         self.tmp = Path(tmp_dir)
         self.tmp.mkdir(parents=True, exist_ok=True)
         self.log = log
@@ -287,16 +336,21 @@ class Fetcher:
         self._bad_browsers: set[str] = set()
         self._ytm = None
         self._last = 0.0                # when the previous request finished
+        self._before_download = None
         self.js = js_runtimes()
         if not self.js:
             log(T("⚠ Deno/Node not found — YouTube may refuse to give audio. Run the start file again."))
 
     def _opts(self, **extra):
         """Options for yt_dlp.YoutubeDL (cookies, JS runtime, output template, pauses, stop hook)."""
+        try:
+            ffmpeg = ffmpeg_exe()
+        except RuntimeError:
+            ffmpeg = None
         o = dict(
             quiet=True, no_warnings=False, noprogress=True, noplaylist=True,
             retries=5, fragment_retries=5, extractor_retries=3, socket_timeout=25,
-            ffmpeg_location=ffmpeg_exe(), logger=_Log(self.log),
+            ffmpeg_location=ffmpeg, logger=_Log(self.log),
             remote_components=["ejs:github"],
             outtmpl=str(self.tmp / "%(id)s.%(ext)s"),
             format="bestaudio/best",
@@ -309,7 +363,8 @@ class Fetcher:
         if self.js:
             o["js_runtimes"] = self.js
         if self.cookie_file:
-            o["cookiefile"] = self.cookie_file
+            o["cookiefile"] = (StringIO(self.cookie_file.getvalue())
+                               if isinstance(self.cookie_file, StringIO) else self.cookie_file)
         elif self.cookies:
             o["cookiesfrombrowser"] = (self.cookies,)
         o.update(extra)
@@ -336,25 +391,26 @@ class Fetcher:
         if self.stop():
             raise Stopped()
 
-    def _run(self, fn):
+    def _run(self, fn, slots=_NETWORK_SLOTS):
         """Stop waiting immediately; retain ownership and a bounded slot until the request exits."""
         box = {}
-        while not _NETWORK_SLOTS.acquire(timeout=0.05):
+        while not slots.acquire(timeout=0.05):
             if self.stop():
                 raise Stopped()
             if getattr(self, "on_wait", None):
                 self.on_wait()
         if self.stop():
-            _NETWORK_SLOTS.release()
+            slots.release()
             raise Stopped()
 
         def work():
             try:
-                box["r"] = fn()
+                with use_youtube_dns(getattr(self, "_dns", None)):
+                    box["r"] = fn()
             except BaseException as e:   # noqa: BLE001 — hand the error over to the caller
                 box["e"] = e
             finally:
-                _NETWORK_SLOTS.release()
+                slots.release()
                 getattr(self, "_on_finish", lambda: None)()
 
         th = threading.Thread(target=work, daemon=True, name="net")
@@ -362,7 +418,7 @@ class Fetcher:
         try:
             th.start()
         except BaseException:
-            _NETWORK_SLOTS.release()
+            slots.release()
             getattr(self, "_on_finish", lambda: None)()
             raise
         while th.is_alive():
@@ -393,6 +449,7 @@ class Fetcher:
     def _search(self, query: str, limit: int) -> list[dict]:
         """Try the search methods one by one until one returns results."""
         errors = []
+        dns_error = None
         methods = ((self._search_youtube_shorts,) if self.source == "ytshorts" else
                    (self._search_youtube,) if self.source == "youtube" else
                    (self._search_ytmusicapi, self._search_ytdlp_music, self._search_ytdlp_plain))
@@ -404,7 +461,14 @@ class Fetcher:
                 if res:
                     return res
             except Exception as e:  # try the next method
+                if is_rate_limit(e):
+                    raise
+                if is_dns_error(e):
+                    dns_error = e
+                    continue
                 errors.append(f"{fn.__name__}: {str(e)[:120]}")
+        if dns_error:
+            raise dns_error
         if errors:
             self.log(T("⚠ search: {e}", e=" | ".join(errors)))
         return []
@@ -495,26 +559,44 @@ class Fetcher:
         finally:
             self._done()
 
+    def for_track(self, before_download, stop):
+        """Give a concurrent track its own cookie state and download start callback."""
+        fetcher = copy(self)
+        fetcher._bad_browsers = self._bad_browsers.copy()
+        fetcher.found_browser = None
+        if self.cookie_file:
+            fetcher.cookie_file = StringIO(Path(self.cookie_file).read_text(encoding="utf-8"))
+        fetcher._last = 0.0
+        fetcher.on_wait = None
+        fetcher.stop = stop
+        fetcher._before_download = before_download
+        return fetcher
+
     def download(self, cand: dict, info: dict | None = None) -> Path:
         """Download the best audio stream of a track into the tmp folder. -> path of the file"""
         self._reject_stream(cand)
         self._reject_stream(info or {})
         self._pace()
 
+        def perform(metadata):
+            if self._before_download:
+                self._before_download()
+            return self._download(cand, metadata)
+
         def job():
             try:
                 try:
-                    return self._download(cand, info)
+                    return perform(info)
                 except Exception as e:
-                    if not is_bot_error(e):
+                    if is_rate_limit(e) or not is_bot_error(e):
                         raise
                 # the stream links in info may have been fetched without cookies — get everything again
-                return self._with_cookie_fallback(lambda: self._download(cand, None))
+                return self._with_cookie_fallback(lambda: perform(None))
             except (Stopped, StreamSkipped):
                 self._drop_partial(cand["id"])    # don't leave a half-downloaded file behind
                 raise
         try:
-            return self._run(job)
+            return self._run(job, _DOWNLOAD_SLOTS)
         finally:
             self._done()
 
@@ -532,7 +614,7 @@ class Fetcher:
         try:
             return fn()
         except Exception as e:
-            if not is_bot_error(e):
+            if is_rate_limit(e) or not is_bot_error(e):
                 raise
             first = e
         if self.cookie_file:
@@ -555,6 +637,8 @@ class Fetcher:
                 self.log(T("   ✓ it worked: digging on with {b} cookies (saved in settings)", b=b.capitalize()))
                 return res
             except Exception as e2:
+                if is_rate_limit(e2):
+                    raise
                 m = ANSI.sub("", str(e2))
                 self._bad_browsers.add(b)
                 if is_bot_error(m):
@@ -578,7 +662,7 @@ class Fetcher:
 
     def _probe(self, cand: dict) -> dict:
         import yt_dlp
-        url = video_url(cand["id"], self.source)
+        url = cand.get("url") or video_url(cand["id"], self.source)
         with yt_dlp.YoutubeDL(self._opts()) as y:
             info = y.extract_info(url, download=False)
         self._reject_stream(info or {})
@@ -590,20 +674,23 @@ class Fetcher:
             raise Stopped()
         self._reject_stream(cand)
         self._reject_stream(info or {})
-        url = video_url(cand["id"], self.source)
+        url = cand.get("url") or video_url(cand["id"], self.source)
         for f in self.tmp.glob(f"{cand['id']}.*"):
             try:
                 f.unlink()
             except OSError:
                 pass
-        with yt_dlp.YoutubeDL(self._opts()) as y:
+        delays = {"sleep_interval": 0, "max_sleep_interval": 0} if self._before_download else {}
+        with yt_dlp.YoutubeDL(self._opts(**delays)) as y:
             done = None
             if info is not None:
                 try:
                     done = y.process_ie_result(info, download=True)
                 except StreamSkipped:
                     raise
-                except Exception:
+                except Exception as e:
+                    if is_rate_limit(e):
+                        raise
                     done = None
             if done is None:
                 if self.stop():

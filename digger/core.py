@@ -23,14 +23,18 @@ from pathlib import Path
 import numpy as np
 
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 
 from . import dsp, i18n, iso, workers
 from .i18n import P, T, set_lang
-from .sources import (SOURCES, BotBlocked, Fetcher, Stopped, StreamSkipped, basic_filter, build_query,
-                      duration_limits, era_check, explain_error, human_count, video_url)
+from .sources import (MAX_DOWNLOADS, SOURCES, BotBlocked, Fetcher, Stopped, StreamSkipped, basic_filter, build_query,
+                      duration_limits, era_check, explain_error, human_count, is_dns_error, is_rate_limit, video_url,
+                      video_candidate)
 
 APP_DIR = Path(__file__).resolve().parent.parent
-META_LOCK = threading.Lock()  # serialize crate saves and changes made by the star button
+META_LOCK = threading.RLock()  # serialize saves, loop metadata changes and permanent deletions
+DELETED_CRATES: set[Path] = set()
+DELETED_LOOPS: dict[Path, set[str]] = {}
 
 STEREO_DIR = "Stereo_24bit"
 MS_DIR = "ModelSamples_mono16"
@@ -99,6 +103,7 @@ class JobState:
 
     def reset(self):
         self.job_id = uuid.uuid4().hex
+        self.job_info = None
         self.status = "idle"
         self.progress = 0.0
         self.current = ""
@@ -197,7 +202,8 @@ DEFAULTS = dict(tags="", source="ytmusic", n_tracks=5, n_loops=3, bars=2, prefer
                 bpm_min=60, bpm_max=120, y0=1960, y1=1999, strict_year=False,
                 year_filter=False, bpm_filter=False,
                 save_mp3=True, formats="stereo", chops=False, normalize=True, title_len=20,
-                cookies_browser="", rare=False, sort_ms=False, only=[])
+                cookies_browser="", rare=False, sort_ms=False, only=[],
+                expert_mode=False, parallel_downloads=False, download_workers=2, secure_dns=False)
 
 
 def _int(v, lo, hi, d):
@@ -214,8 +220,8 @@ def normalize_params(p: dict) -> dict:
     q["source"] = q["source"] if isinstance(q["source"], str) and q["source"] in SOURCES else "ytmusic"
     q["n_tracks"] = _int(q["n_tracks"], 1, 20, 5)
     q["n_loops"] = _int(q["n_loops"], 1, 8, 3)
-    q["bars"] = q["bars"] if q["bars"] in (1, 2, 4, "1", "2", "4") else 2
-    q["bars"] = int(q["bars"])
+    q["tags"] = q["tags"] if isinstance(q["tags"], str) else ""
+    q["download_workers"] = _int(q["download_workers"], 1, MAX_DOWNLOADS, 2)
     q["bpm_min"] = _int(q["bpm_min"], 60, 120, 60) // 5 * 5
     q["bpm_max"] = _int(q["bpm_max"], q["bpm_min"], 120, 120) // 5 * 5
     q["y0"] = _int(q["y0"], 1940, 2025, 1960)
@@ -231,8 +237,11 @@ def normalize_params(p: dict) -> dict:
     q["prefer"] = q["prefer"] if q["prefer"] in PREFER_LABEL else "any"
     q["mode"] = q["mode"] if q["mode"] in ("stretch", "vinyl") else "stretch"
     q["formats"] = q["formats"] if q["formats"] in ("both", "stereo", "mono") else "stereo"
-    for k in ("strict_year", "save_mp3", "chops", "normalize", "rare", "sort_ms", "year_filter", "bpm_filter"):
+    for k in ("strict_year", "save_mp3", "chops", "normalize", "rare", "sort_ms", "year_filter", "bpm_filter",
+              "expert_mode", "parallel_downloads", "secure_dns"):
         q[k] = bool(q[k]) and q[k] not in ("0", "false", "False")
+    bars = (1, 2, 4, 8) if q["expert_mode"] else (1, 2, 4)
+    q["bars"] = int(q["bars"]) if q["bars"] in (*bars, *map(str, bars)) else 2
     if not q["bpm_filter"]:                            # no filter — the full 60-120 range
         q["bpm_min"], q["bpm_max"] = 60, 120
     return q
@@ -256,6 +265,8 @@ def _new_dig_dir(root: Path, label: str) -> tuple[Path, str]:
     k = 2
     while True:
         try:
+            if dig_dir.resolve() in DELETED_CRATES:
+                raise FileExistsError()
             dig_dir.mkdir()
             break
         except FileExistsError:
@@ -267,7 +278,7 @@ def _new_dig_dir(root: Path, label: str) -> tuple[Path, str]:
 def _loop_opts(p):
     """Rendering options shared by all loops of a record."""
     return dict(mode=p["mode"], bpm_min=p["bpm_min"], bpm_max=p["bpm_max"],
-                fixed_bpm=None, max_stretch=0.05, normalize=p["normalize"])
+                fixed_bpm=None, max_stretch=0.05, normalize=p["normalize"], exact_bars=p["bars"] == 8)
 
 
 def _max_stretch(p: dict, kind: str | None) -> float:
@@ -336,7 +347,9 @@ def _cut(x, p: dict, hint_bpm, lenient) -> dict:
     if why and not free_ok:
         res["reason"] = T("{why} — won't loop cleanly", why=why)
         return res
-    track_fit = dsp.choose_target(an.tempo, p["bpm_min"], p["bpm_max"], None, 0.05)
+    opts = _loop_opts(p)
+    track_fit = dsp.choose_target(an.tempo, p["bpm_min"], p["bpm_max"], None, 0.05,
+                                  exact_bars=opts["exact_bars"])
     if track_fit is None and not free_ok:
         res["reason"] = T("tempo {tempo:.1f} is outside the {a}–{b} range", tempo=an.tempo, a=p["bpm_min"], b=p["bpm_max"])
         return res
@@ -358,12 +371,13 @@ def _cut(x, p: dict, hint_bpm, lenient) -> dict:
         dry = an.pick_loops(n + 4, p["bars"], p["prefer"], rng)
 
     # Existing grid candidates share a target; confirmed local rescues may choose their own BPM.
-    opts, fixed = _loop_opts(p), None
+    fixed = None
     grid = [c for c in dry[:n] if not c.get("free")]
     if grid:
         bt = an.beat_times
         reals = [60.0 * (c["e"] - c["s"]) / (bt[c["e"]] - bt[c["s"]]) for c in grid]
-        fixed = dsp.choose_target(float(np.median(reals)), p["bpm_min"], p["bpm_max"], None, 0.05)
+        fixed = dsp.choose_target(float(np.median(reals)), p["bpm_min"], p["bpm_max"], None, 0.05,
+                                  exact_bars=opts["exact_bars"])
     free_target = fixed[0] if fixed else free_bpm
     accepted_spans = []
 
@@ -454,6 +468,12 @@ class Session:
 
     def save(self, path: Path, track: dict, res: dict):
         """Write loops to disk and to dig.json (only in the main process — unique names are decided here)."""
+        with META_LOCK:
+            if self.dig_dir.resolve() in DELETED_CRATES:
+                return
+            self._save(path, track, res)
+
+    def _save(self, path: Path, track: dict, res: dict):
         p, log = self.p, self.log
         label = f"{track['artist']} — {track['title']}"
         short = clean_title(track["title"], p["title_len"])
@@ -516,6 +536,12 @@ class Session:
 
     def finish(self, n_records):
         """Final save; an empty crate folder is removed. -> crate folder or None"""
+        with META_LOCK:
+            if self.dig_dir.resolve() in DELETED_CRATES:
+                return None
+            return self._finish(n_records)
+
+    def _finish(self, n_records):
         write_meta(self.dig_dir, self.meta)
         total = sum(len(t["loops"]) for t in self.meta["tracks"])
         if total == 0:
@@ -755,7 +781,9 @@ class Pipeline:
 
 
 def run_dig(params: dict, root: Path, state: JobState):
-    """Dig on the selected service: sequential network requests and parallel analysis."""
+    """Dig on the selected service, feeding downloaded tracks to the analysis pipeline."""
+    if video_candidate(params.get("tags", "")):
+        return run_video(params, root, state)
     p = normalize_params(params)
     sess = Session(root, state, p, p["tags"])
     log = state.log
@@ -770,7 +798,8 @@ def run_dig(params: dict, root: Path, state: JobState):
     try:
         fetcher = Fetcher(state.temporary_dir(root) / "downloads", log, p["cookies_browser"],
                           cookie_file=APP_DIR / "cookies.txt", stop=lambda: state.stop, source=p["source"],
-                          on_start=state.background_started, on_finish=state.background_finished)
+                          on_start=state.background_started, on_finish=state.background_finished,
+                          secure_dns=p["secure_dns"])
     except ImportError:
         raise RuntimeError(T("yt-dlp is not installed. Launch the program with the start file — it "
                              "installs everything."))
@@ -796,7 +825,113 @@ def run_dig(params: dict, root: Path, state: JobState):
               what=what_label(p)))
     pipe = Pipeline(sess, state, n, on_accept=lambda t: hist.add(t["id"]))
     fetcher.on_wait = getattr(pipe, "_check_health", None)
-    net_stopped = False                   # 429 or a bot check: network stops, downloaded tracks are finished
+    limit = p["download_workers"] if p["expert_mode"] and p["parallel_downloads"] else 1
+    executor = ThreadPoolExecutor(max_workers=limit, thread_name_prefix="download") if limit > 1 else None
+    downloads = {}
+    net_stopped = threading.Event()
+    cancelled = threading.Event()
+    start_lock = threading.Lock()
+    rare_lock = threading.Lock()
+    next_start = 0.0
+    exhausted = False
+
+    def before_download():
+        nonlocal next_start
+        with start_lock:
+            while True:
+                if state.stop or cancelled.is_set() or net_stopped.is_set():
+                    raise Stopped()
+                delay = next_start - time.monotonic()
+                if delay <= 0:
+                    next_start = time.monotonic() + random.uniform(0.6, 1.2)
+                    return
+                cancelled.wait(min(delay, 0.05))
+
+    def remember_browser(client):
+        if client.found_browser:
+            with state.lock:
+                state.found_cookies = client.found_browser
+
+    def network_error(label, e):
+        if isinstance(e, StreamSkipped):
+            log(f"⏭ {label}: {e}")
+        elif isinstance(e, BotBlocked):
+            net_stopped.set()
+            log(f"⛔ {e}")
+            log(T("   Network stopped so as not to burn through records; finishing what's already "
+                  "downloaded."))
+        else:
+            msg = explain_error(e)
+            log(f"✕ {label}: {msg}")
+            if is_dns_error(e):
+                net_stopped.set()
+                with state.lock:
+                    state.note = msg
+            if is_rate_limit(e):
+                net_stopped.set()
+                log(T("   Network stopped so YouTube doesn't restrict more; finishing what's already "
+                      "downloaded."))
+            if not isinstance(e, RuntimeError):
+                traceback.print_exc()
+
+    def check_rare(label, views):
+        nonlocal rare_limit, popular_streak
+        with rare_lock:
+            if views is not None and views > rare_limit:
+                log(T("⏭ {label}: too well known ({views} plays)", label=label, views=human_count(views)))
+                popular_streak += 1
+                if popular_streak >= 6 and rare_limit < 3_000_000:
+                    rare_limit *= 2
+                    popular_streak = 0
+                    log(T("   (nothing rare here — raising the limit to {n})", n=human_count(rare_limit)))
+                return False
+            popular_streak = 0
+            return True
+
+    def fetch_track(client, cand, label):
+        if net_stopped.is_set():
+            return None
+        try:
+            info = client.probe(cand)
+            title = info.get("track") or cand.get("title") or info.get("title") or "Untitled"
+            artist = (info.get("artist") or cand.get("artist") or info.get("creator") or
+                      (info.get("uploader") or "").replace(" - Topic", "") or "Unknown")
+            if len(artist) > 60:
+                artist = artist.split(",")[0].strip()
+            label = f"{artist} — {title}"
+            dur = info.get("duration") or cand.get("duration") or 0
+            min_s, max_s = duration_limits(p["source"])
+            if dur and (dur < min_s or dur > max_s):
+                log(T("⏭ {label}: length {sec} s — skipping", label=label, sec=int(dur)))
+                return None
+            views = info.get("view_count")
+            if views is None:
+                views = cand.get("views")
+            if p["rare"] and not check_rare(label, views):
+                return None
+            if p["year_filter"]:
+                ok, year, why = era_check(cand, info, p["y0"], p["y1"], p["strict_year"])
+                if not ok:
+                    log(T("⏭ {label}: wrong era ({why})", label=label, why=why))
+                    return None
+            else:
+                year = era_check(cand, info, 1900, 2100, False)[1]
+            if not executor:
+                pipe.status(net=T("Downloading: {label}", label=label))
+            extra = [str(year)] if year else []
+            if views is not None:
+                extra.append(T("{views} plays", views=human_count(views)))
+            log(f"⬇ {label}" + (f" ({', '.join(extra)})" if extra else ""))
+            track = dict(id=cand["id"], title=title, artist=artist,
+                         album=info.get("album") or cand.get("album") or "", year=year,
+                         url=video_url(cand["id"], p["source"]), source=p["source"], query=cand.get("query", ""),
+                         thumb=info.get("thumbnail") or "", views=views)
+            return client.download(cand, info), track
+        except Exception as e:
+            network_error(label, e)
+            return None
+        finally:
+            remember_browser(client)
 
     try:
         while True:
@@ -806,29 +941,50 @@ def run_dig(params: dict, root: Path, state: JobState):
             acc, busy = pipe.counts()
             if acc >= n:
                 break
-            # no running ahead: don't download more than may be needed, nor more than can be analysed
-            if net_stopped or acc + busy >= n or busy >= pipe.slots:
-                if net_stopped and not busy:
+            ready = next((f for f in downloads if f.done()), None)
+            if ready is not None and busy < pipe.slots:
+                downloads.pop(ready)
+                try:
+                    result = ready.result()
+                except Stopped:
+                    result = None
+                if result:
+                    pipe.submit(*result)
+                continue
+            # Reserve a result slot for every download and bound the number waiting for analysis.
+            if (exhausted or net_stopped.is_set() or acc + busy + len(downloads) >= n
+                    or len(downloads) >= limit or (not executor and busy >= pipe.slots)):
+                if (exhausted or net_stopped.is_set()) and not downloads:
                     break
-                pipe.status(net="")
-                pipe.wait(0.5)
+                pipe.status(net=T("Downloading: {label}", label=next(iter(downloads.values())))
+                            if downloads else "")
+                pipe.wait(0.1 if downloads else 0.5)
                 continue
             if attempts >= max_attempts:
                 log(T("😕 Went through too many records — try other tags or loosen the filters."))
-                break
+                exhausted = True
+                continue
             if not pool:
                 if queries >= max_queries or empty_streak >= 6:
                     log(T("😕 The search finds nothing more. Try other tags."))
-                    break
+                    exhausted = True
+                    continue
                 yr = (p["y0"], p["y1"]) if p["year_filter"] else (None, None)
                 q = build_query(p["tags"], *yr, rng, only=p["only"], rare=p["rare"],
                                 expand=expand_query, exclude=exhausted_queries)
                 if q is None:
                     log(T("😕 The search finds nothing more. Try other tags."))
-                    break
+                    exhausted = True
+                    continue
                 queries += 1
                 pipe.status(net=T("Searching: “{q}”", q=q))
-                res = fetcher.search(q)
+                try:
+                    res = fetcher.search(q)
+                except Exception as e:
+                    if not (isinstance(e, BotBlocked) or is_rate_limit(e) or is_dns_error(e)):
+                        raise
+                    network_error(q, e)
+                    continue
                 fresh = []
                 batch_ids = set()
                 for r in res:
@@ -853,7 +1009,7 @@ def run_dig(params: dict, root: Path, state: JobState):
                     known = sorted([r for r in fresh if r.get("views") is not None], key=lambda r: r["views"])
                     unknown = [r for r in fresh if r.get("views") is None]
                     fresh = known[:4] + unknown[:2] if known else unknown
-                pool.extend(fresh[:3])
+                pool.extend(fresh[:max(3, limit)])
                 continue
 
             cand = pool.pop(0)
@@ -862,83 +1018,20 @@ def run_dig(params: dict, root: Path, state: JobState):
             tried.add(cand["id"])
             attempts += 1
             label = f"{cand.get('artist') or '?'} — {cand.get('title') or '?'}"
-            path = None
-            try:
-                pipe.status(net=T("Checking: {label}", label=label))
-                info = fetcher.probe(cand)
-                title = info.get("track") or cand.get("title") or info.get("title") or "Untitled"
-                artist = (info.get("artist") or cand.get("artist") or info.get("creator") or
-                          (info.get("uploader") or "").replace(" - Topic", "") or "Unknown")
-                if len(artist) > 60:
-                    artist = artist.split(",")[0].strip()
-                dur = info.get("duration") or cand.get("duration") or 0
-                label = f"{artist} — {title}"
-                min_s, max_s = duration_limits(p["source"])
-                if dur and (dur < min_s or dur > max_s):
-                    log(T("⏭ {label}: length {sec} s — skipping", label=label, sec=int(dur)))
-                    continue
-                views = info.get("view_count")
-                if views is None:
-                    views = cand.get("views")
-                if p["rare"] and views is not None and views > rare_limit:
-                    log(T("⏭ {label}: too well known ({views} plays)", label=label, views=human_count(views)))
-                    popular_streak += 1
-                    if popular_streak >= 6 and rare_limit < 3_000_000:
-                        rare_limit *= 2
-                        popular_streak = 0
-                        log(T("   (nothing rare here — raising the limit to {n})", n=human_count(rare_limit)))
-                    continue
-                popular_streak = 0
-                if p["year_filter"]:
-                    ok, year, why = era_check(cand, info, p["y0"], p["y1"], p["strict_year"])
-                else:                                   # years aren't filtered — the year is only for the caption
-                    ok, year, why = True, era_check(cand, info, 1900, 2100, False)[1], ""
-                if not ok:
-                    log(T("⏭ {label}: wrong era ({why})", label=label, why=why))
-                    continue
-                pipe.status(net=T("Downloading: {label}", label=label))
-                extra = [str(year)] if year else []
-                if views is not None:
-                    extra.append(T("{views} plays", views=human_count(views)))
-                log(f"⬇ {label}" + (f" ({', '.join(extra)})" if extra else ""))
-                path = fetcher.download(cand, info)
-                if state.stop:
-                    continue
-                track = dict(id=cand["id"], title=title, artist=artist,
-                             album=info.get("album") or cand.get("album") or "", year=year,
-                             url=video_url(cand["id"], p["source"]),
-                             source=p["source"], query=cand.get("query", ""),
-                             thumb=info.get("thumbnail") or "", views=views)
-                pipe.submit(path, track)                # the pipeline deletes the file after analysis
-                path = None
-            except Stopped:                             # "Stop" in the middle of a request — don't wait for the answer
-                log(T("⏹ Stopped"))
-                break
-            except StreamSkipped as e:
-                log(f"⏭ {label}: {e}")
-            except BotBlocked as e:
-                log(f"⛔ {e}")
-                log(T("   Network stopped so as not to burn through records; finishing what's already "
-                      "downloaded."))
-                net_stopped = True
-            except Exception as e:
-                msg = explain_error(e)
-                log(f"✕ {label}: {msg}")
-                if "429" in msg:
-                    log(T("   Network stopped so YouTube doesn't restrict more; finishing what's already "
-                          "downloaded."))
-                    net_stopped = True
-                if not isinstance(e, RuntimeError):
-                    traceback.print_exc()
-            finally:
-                if path:
-                    Path(path).unlink(missing_ok=True)
-                if fetcher.found_browser:
-                    with state.lock:
-                        state.found_cookies = fetcher.found_browser
+            pipe.status(net=T("Checking: {label}", label=label))
+            if executor:
+                client = fetcher.for_track(before_download, lambda: state.stop or cancelled.is_set())
+                downloads[executor.submit(fetch_track, client, cand, label)] = label
+            else:
+                result = fetch_track(fetcher, cand, label)
+                if result:
+                    pipe.submit(*result)                # the pipeline deletes the file after analysis
     except Stopped:                         # "Stop" during a search — don't wait for the answer
         log(T("⏹ Stopped"))
     finally:
+        if executor:
+            cancelled.set()
+            executor.shutdown(wait=True, cancel_futures=True)
         pipe.finish()
     return sess.finish(pipe.accepted)
 
@@ -992,6 +1085,44 @@ def find_source(dig_dir: Path, track: dict) -> Path | None:
     return None
 
 
+def run_video(params: dict, root: Path, state: JobState):
+    """Analyze one explicitly supplied video with the current loop filters."""
+    cand = video_candidate(params["tags"])
+    p = normalize_params(dict(params, source=cand["source"]))
+    fetcher = Fetcher(state.temporary_dir(root) / "downloads", state.log, p["cookies_browser"],
+                      cookie_file=APP_DIR / "cookies.txt", stop=lambda: state.stop, source=p["source"],
+                      on_start=state.background_started, on_finish=state.background_finished,
+                      secure_dns=p["secure_dns"])
+    state.log(f"🔗 {cand['url']}")
+    info = fetcher.probe(cand)
+    year = None
+    if p["year_filter"]:
+        ok, year, reason = era_check(cand, info, p["y0"], p["y1"], p["strict_year"])
+        if not ok:
+            raise RuntimeError(reason)
+    track = dict(id=cand["id"], title=info.get("track") or info.get("title") or cand["id"],
+                 artist=info.get("artist") or info.get("uploader") or info.get("channel") or "",
+                 album=info.get("album") or "", year=year, url=cand["url"], query=cand["url"],
+                 thumb=info.get("thumbnail") or "", views=info.get("view_count"), source=p["source"])
+    sess = Session(root, state, p, track["title"])
+    pipe = Pipeline(sess, state, 1, lenient=True)
+    fetcher.on_wait = pipe._check_health
+    try:
+        pipe.status(net=T("Downloading: {label}", label=track["title"]))
+        src = fetcher.download(cand, info)
+        if fetcher.found_browser:
+            with state.lock:
+                state.found_cookies = fetcher.found_browser
+        if not state.stop:
+            pipe.submit(src, track)
+    finally:
+        pipe.finish()
+    if not pipe.accepted and not state.stop:
+        with state.lock:
+            state.note = T("No loops found with these settings — details in the log")
+    return sess.finish(int(pipe.accepted > 0))
+
+
 def run_rerun(dig_dir: Path, old: dict, params: dict, root: Path, state: JobState):
     """Re-run an already found record with new settings (pitching/stretching, loop type and length...)."""
     url = old.get("url") or ""
@@ -1017,7 +1148,8 @@ def run_rerun(dig_dir: Path, old: dict, params: dict, root: Path, state: JobStat
             pipe.status(net=T("Downloading: {label}", label=label))
             fetcher = Fetcher(state.temporary_dir(root) / "downloads", log, p["cookies_browser"],
                               cookie_file=APP_DIR / "cookies.txt", stop=lambda: state.stop, source=p["source"],
-                              on_start=state.background_started, on_finish=state.background_finished)
+                              on_start=state.background_started, on_finish=state.background_finished,
+                              secure_dns=p["secure_dns"])
             fetcher.on_wait = getattr(pipe, "_check_health", None)
             src, downloaded = fetcher.download({"id": old["id"]}), True
             if fetcher.found_browser:
@@ -1030,11 +1162,15 @@ def run_rerun(dig_dir: Path, old: dict, params: dict, root: Path, state: JobStat
     except StreamSkipped as e:
         log(f"⏭ {label}: {e}")
     except Exception as e:
-        log(f"✕ {label}: {explain_error(e)}")
+        msg = explain_error(e)
+        log(f"✕ {label}: {msg}")
+        if is_dns_error(e):
+            with state.lock:
+                state.note = msg
     finally:
         pipe.finish()
     ok = pipe.accepted > 0
-    if not ok and not state.stop:
+    if not ok and not state.stop and not state.note:
         with state.lock:
             state.note = T("No loops found with these settings — details in the log")
     return sess.finish(int(ok))
@@ -1042,6 +1178,17 @@ def run_rerun(dig_dir: Path, old: dict, params: dict, root: Path, state: JobStat
 
 def write_meta(dig_dir: Path, meta: dict):
     """Write dig.json, credits.txt and MODEL_SAMPLES.txt of the crate."""
+    with META_LOCK:
+        if dig_dir.resolve() in DELETED_CRATES:
+            return
+        deleted = DELETED_LOOPS.get(dig_dir.resolve(), set())
+        for track in meta["tracks"]:
+            track["loops"][:] = [loop for loop in track["loops"] if loop["name"] not in deleted]
+        meta["tracks"][:] = [track for track in meta["tracks"] if track["loops"]]
+        _write_meta(dig_dir, meta)
+
+
+def _write_meta(dig_dir: Path, meta: dict):
     with META_LOCK:
         path = dig_dir / "dig.json"
         try:

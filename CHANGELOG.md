@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.6
+
+- Queue searches and re-runs while another dig is active. Edit the next search without interrupting the current one, and cancel individual entries from the queue.
+- Expert Mode adds 8-bar searches, optional parallel YouTube downloads, and checkboxes to include auditioned loops in the Jam ZIP at the jam tempo. Stopping the jam clears the selection, and Ctrl+Z can restore it. Breaks and Melody loops carry `D` and `V` in Jam ZIP filenames.
+- Keep the visible loop in place when compatibility filtering rearranges the list. Add past crates without leaving the current scroll position, or use **Add all** to bring every crate onto the screen. The crate picker stays accessible while scrolling.
+- Turn on **Jam patterns** in settings to mark loops with four colors and recall each group with its saved loop volumes. Patterns are off by default. **RE-BPM** switches to another playing loop's tempo and repitches the entire jam together.
+- Ctrl-clicking a loop's trash button deletes its files. Deleting the last loop removes its crate folder.
+- A YouTube link in the search field analyzes the selected video with the current filters. Video downloads support MP4 with selectable quality or MP3, optional time ranges, and download progress. Ranged downloads request the selected section during transfer.
+- Added optional secure DNS for YouTube requests when system DNS fails.
+
 ## 1.5.3
 - Added "Hide incompatible" to the right of "Tempo from first loop", off by default. During playback it hides loops without the current key compatibility outline while keeping playing loops accessible. All loops return when playback stops or the option is turned off. The on-screen count and "Download all" follow the filter.
 - Added cover controls to the jam hint: left-drag to adjust volume, right-click to jump to the loop.

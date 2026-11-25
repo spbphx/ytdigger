@@ -1136,11 +1136,11 @@ def interleave_loops(queues: dict, n: int, accept, sims=(0.93, 0.975, 0.985)) ->
 
 
 # --------------------------------------------------------------------------- tempo and rendering
-def choose_target(real_bpm, bpm_min=60, bpm_max=120, fixed_bpm=None, max_stretch=0.05):
-    """Choose the target tempo (a multiple of 5). The track may be taken at double/half tempo.
+def choose_target(real_bpm, bpm_min=60, bpm_max=120, fixed_bpm=None, max_stretch=0.05, *, exact_bars=False):
+    """Choose the target tempo (a multiple of 5), allowing double/half time unless the bar count is fixed.
     -> (target_bpm, interpretation multiplier, ratio) or None"""
     best = None
-    for mult in (1.0, 2.0, 0.5):
+    for mult in ((1.0,) if exact_bars else (1.0, 2.0, 0.5)):
         x = real_bpm * mult
         if fixed_bpm:
             targets = [float(fixed_bpm)]
@@ -1489,7 +1489,8 @@ def _render_span(an: TrackAnalysis, t0: float, t1: float, beats: int, opts: dict
     or anchored time-stretch, then the seam (_finish), key and loop metadata."""
     real_bpm = 60.0 * beats / (t1 - t0)
     pick = choose_target(real_bpm, opts.get("bpm_min", 60), opts.get("bpm_max", 120),
-                         opts.get("fixed_bpm"), opts.get("max_stretch", 0.05))
+                         opts.get("fixed_bpm"), opts.get("max_stretch", 0.05),
+                         exact_bars=opts.get("exact_bars", False))
     if pick is None:
         return None
     target, mult, ratio = pick
